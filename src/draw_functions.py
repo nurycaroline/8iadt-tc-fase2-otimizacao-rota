@@ -123,3 +123,41 @@ def draw_text(screen: pygame.Surface, text: str, color: pygame.Color) -> None:
     
     screen.blit(text_surface, text_position)
 
+
+def draw_controls_info(screen: pygame.Surface, paused: bool, show_second_best: bool, y_position: int = 410) -> None:
+    """
+    Draw controls information and rendering state below the plot.
+
+    Parameters:
+    - screen (pygame.Surface): The Pygame surface to draw on.
+    - paused (bool): Whether the simulation is currently paused.
+    - show_second_best (bool): Whether the second best solution is shown.
+    - y_position (int): Y-coordinate position to start drawing (default is 410).
+    """
+    pygame.font.init()
+    font_size = 12
+    my_font = pygame.font.SysFont('Arial', font_size)
+    line_height = 16
+    
+    x_start = 10
+    y_current = y_position
+    
+    controls = [
+        "Controls:",
+        "  Q - Quit",
+        "  P - Pause/Resume",
+        "  S - Toggle Second Best",
+        "  → - Skip Ahead (when paused)",
+        "",
+        f"State: {'PAUSED' if paused else 'Running'}",
+        f"Second Best: {'Visible' if show_second_best else 'Hidden'}"
+    ]
+    
+    for line in controls:
+        color = (0, 0, 0)
+        if "State:" in line:
+            color = (200, 0, 0) if paused else (0, 150, 0)
+        text_surface = my_font.render(line, True, color)
+        screen.blit(text_surface, (x_start, y_current))
+        y_current += line_height
+

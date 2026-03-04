@@ -4,7 +4,7 @@ import random
 import itertools
 import os
 from genetic_algorithm import mutate, order_crossover, generate_random_population, calculate_fitness, sort_population, get_coordinates_from_csv
-from draw_functions import draw_paths, draw_plot, draw_cities, draw_shaded_paths
+from draw_functions import draw_paths, draw_plot, draw_cities, draw_shaded_paths, draw_controls_info
 import sys
 import numpy as np
 import pygame
@@ -157,11 +157,13 @@ def process_generation():
     population = new_population
 
 
-def draw_frame(show_second_best=True):
+def draw_frame(show_second_best=True, paused=False):
     screen.fill(WHITE)
 
     draw_plot(screen, list(range(len(best_fitness_values))),
               best_fitness_values, y_label="Fitness - Distance (pxls)")
+    
+    draw_controls_info(screen, paused, show_second_best)
 
     # Map solutions to normalized coordinates for drawing
     best_solution = population[0]
@@ -191,6 +193,7 @@ while running:
                 running = False
             elif event.key == pygame.K_p:
                 paused = not paused
+                should_redraw = True
             elif event.key == pygame.K_s:
                 show_second_best = not show_second_best
                 should_redraw = True
@@ -199,9 +202,9 @@ while running:
     
     if not paused or keys[pygame.K_RIGHT]:
         process_generation()
-        draw_frame(show_second_best)
+        draw_frame(show_second_best, paused)
     elif should_redraw:
-        draw_frame(show_second_best)
+        draw_frame(show_second_best, paused)
 
     clock.tick(FPS)
 
