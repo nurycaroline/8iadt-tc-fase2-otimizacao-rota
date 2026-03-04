@@ -69,16 +69,8 @@ population = generate_random_population(cities_locations, POPULATION_SIZE)
 best_fitness_values = []
 best_solutions = []
 
-
-# Main game loop
-running = True
-while running:
-    for event in pygame.event.get():
-        if event.type == pygame.QUIT:
-            running = False
-        elif event.type == pygame.KEYDOWN:
-            if event.key == pygame.K_q:
-                running = False
+def process_frame():
+    global population, best_fitness_values, best_solutions
 
     generation = next(generation_counter)
 
@@ -127,6 +119,26 @@ while running:
     population = new_population
 
     pygame.display.flip()
+
+
+# Main game loop
+running = True
+paused = False
+while running:
+    for event in pygame.event.get():
+        if event.type == pygame.QUIT:
+            running = False
+        elif event.type == pygame.KEYDOWN:
+            if event.key == pygame.K_q:
+                running = False
+            elif event.key == pygame.K_p:
+                paused = not paused
+
+    keys = pygame.key.get_pressed()
+    
+    if not paused or keys[pygame.K_RIGHT]:
+        process_frame()
+
     clock.tick(FPS)
 
 
