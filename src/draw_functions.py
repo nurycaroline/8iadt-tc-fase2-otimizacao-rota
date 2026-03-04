@@ -72,6 +72,37 @@ def draw_paths(screen: pygame.Surface, path: List[Tuple[int, int]], rgb_color: T
     pygame.draw.lines(screen, rgb_color, True, path, width=width)
 
 
+def draw_shaded_paths(screen: pygame.Surface, path: List[Tuple[int, int]], start_color: Tuple[int, int, int], end_color: Tuple[int, int, int], width: int = 1):
+    """
+    Draw a path on a Pygame screen with color interpolation between segments.
+
+    Parameters:
+    - screen (pygame.Surface): The Pygame surface to draw the path on.
+    - path (List[Tuple[int, int]]): List of tuples representing the coordinates of the path.
+    - start_color (Tuple[int, int, int]): RGB values for the starting color.
+    - end_color (Tuple[int, int, int]): RGB values for the ending color.
+    - width (int): Width of the path lines (default is 1).
+    """
+    if len(path) < 2:
+        return
+    
+    num_segments = len(path)
+    
+    for i in range(num_segments):
+        t = i / (num_segments - 1) if num_segments > 1 else 0
+        
+        interpolated_color = (
+            int(start_color[0] + (end_color[0] - start_color[0]) * t),
+            int(start_color[1] + (end_color[1] - start_color[1]) * t),
+            int(start_color[2] + (end_color[2] - start_color[2]) * t)
+        )
+        
+        start_point = path[i]
+        end_point = path[(i + 1) % num_segments]
+        
+        pygame.draw.line(screen, interpolated_color, start_point, end_point, width)
+
+
 def draw_text(screen: pygame.Surface, text: str, color: pygame.Color) -> None:
     """
     Draw text on a Pygame screen.

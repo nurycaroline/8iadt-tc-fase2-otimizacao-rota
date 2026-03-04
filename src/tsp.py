@@ -4,7 +4,7 @@ import random
 import itertools
 import os
 from genetic_algorithm import mutate, order_crossover, generate_random_population, calculate_fitness, sort_population, get_coordinates_from_csv
-from draw_functions import draw_paths, draw_plot, draw_cities
+from draw_functions import draw_paths, draw_plot, draw_cities, draw_shaded_paths
 import sys
 import numpy as np
 import pygame
@@ -13,7 +13,7 @@ import pygame
 # Define constant values
 # pygame
 WIDTH, HEIGHT = 1024, 800
-NODE_RADIUS = 10
+NODE_RADIUS = 5
 FPS = 30
 PLOT_X_OFFSET = 450
 
@@ -116,12 +116,10 @@ population = generate_random_population(cities_locations, POPULATION_SIZE)
 best_fitness_values = []
 best_solutions = []
 
-def process_frame():
+def process_generation():
     global population, best_fitness_values, best_solutions
 
     generation = next(generation_counter)
-
-    screen.fill(WHITE)
 
     population_fitness = [calculate_fitness(
         individual) for individual in population]
@@ -134,17 +132,6 @@ def process_frame():
 
     best_fitness_values.append(best_fitness)
     best_solutions.append(best_solution)
-
-    draw_plot(screen, list(range(len(best_fitness_values))),
-              best_fitness_values, y_label="Fitness - Distance (pxls)")
-
-    # Map solutions to normalized coordinates for drawing
-    best_solution_normalized = [cities_locations_normalized[cities_locations.index(city)] for city in best_solution]
-    second_solution_normalized = [cities_locations_normalized[cities_locations.index(city)] for city in population[1]]
-
-    draw_cities(screen, cities_locations_normalized, RED, NODE_RADIUS)
-    draw_paths(screen, best_solution_normalized, BLUE, width=3)
-    draw_paths(screen, second_solution_normalized, rgb_color=(128, 128, 128), width=1)
 
     print(f"Generation {generation}: Best fitness = {round(best_fitness, 2)}")
 
@@ -169,13 +156,33 @@ def process_frame():
 
     population = new_population
 
+
+def draw_frame(show_second_best=True):
+    screen.fill(WHITE)
+
+    draw_plot(screen, list(range(len(best_fitness_values))),
+              best_fitness_values, y_label="Fitness - Distance (pxls)")
+
+    # Map solutions to normalized coordinates for drawing
+    best_solution = population[0]
+    best_solution_normalized = [cities_locations_normalized[cities_locations.index(city)] for city in best_solution]
+    second_solution_normalized = [cities_locations_normalized[cities_locations.index(city)] for city in population[1]]
+
+    draw_cities(screen, cities_locations_normalized, RED, NODE_RADIUS)
+    draw_shaded_paths(screen, best_solution_normalized, start_color=(94, 255, 0), end_color=(240, 247, 195), width=3)
+    if show_second_best:
+        draw_paths(screen, second_solution_normalized, rgb_color=(128, 128, 128), width=1)
+
     pygame.display.flip()
 
 
 # Main game loop
 running = True
 paused = False
+show_second_best = True
 while running:
+    should_redraw = False
+    
     for event in pygame.event.get():
         if event.type == pygame.QUIT:
             running = False
@@ -184,11 +191,17 @@ while running:
                 running = False
             elif event.key == pygame.K_p:
                 paused = not paused
+            elif event.key == pygame.K_s:
+                show_second_best = not show_second_best
+                should_redraw = True
 
     keys = pygame.key.get_pressed()
     
     if not paused or keys[pygame.K_RIGHT]:
-        process_frame()
+        process_generation()
+        draw_frame(show_second_best)
+    elif should_redraw:
+        draw_frame(show_second_best)
 
     clock.tick(FPS)
 
