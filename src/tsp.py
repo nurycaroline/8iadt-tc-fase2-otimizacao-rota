@@ -12,7 +12,7 @@ import pygame
 
 # Define constant values
 # pygame
-WIDTH, HEIGHT = 800, 400
+WIDTH, HEIGHT = 1024, 800
 NODE_RADIUS = 10
 FPS = 30
 PLOT_X_OFFSET = 450
@@ -37,9 +37,54 @@ BLUE = (0, 0, 255)
 
 
 # # Using Deault Problems: 10, 12 or 15
-WIDTH, HEIGHT = 800, 400
 csv_path = os.path.join(os.path.dirname(__file__), 'data', 'data.csv')
-cities_locations = get_coordinates_from_csv(csv_path)[:15]
+cities_locations = get_coordinates_from_csv(csv_path)
+
+# Normalize coordinates once for rendering
+def normalize_coordinates(cities, width, height, x_offset, node_radius):
+    """
+    Normalize coordinates from lat/lon space to pixel space for rendering.
+    Returns normalized coordinates while preserving original coordinates for calculations.
+    """
+    if not cities:
+        return []
+    
+    # Extract x (longitude) and y (latitude) values
+    lons = [city[0] for city in cities]
+    lats = [city[1] for city in cities]
+    
+    # Find min/max for normalization
+    min_lon, max_lon = min(lons), max(lons)
+    min_lat, max_lat = min(lats), max(lats)
+    
+    # Calculate scaling factors with padding
+    lon_range = max_lon - min_lon if max_lon != min_lon else 1
+    lat_range = max_lat - min_lat if max_lat != min_lat else 1
+    
+    # Available space (with margins for node radius)
+    available_width = width - x_offset - 2 * node_radius
+    available_height = height - 2 * node_radius
+    
+    # Scale to fit available space
+    scale_x = available_width / lon_range
+    scale_y = available_height / lat_range
+    
+    # Use uniform scaling to maintain aspect ratio
+    scale = min(scale_x, scale_y)
+    
+    # Normalize coordinates to pixel space
+    normalized = []
+    for lon, lat in cities:
+        x = int((lon - min_lon) * scale + x_offset + node_radius)
+        # Invert y-axis (screen coordinates go top-down)
+        y = int((max_lat - lat) * scale + node_radius)
+        normalized.append((x, y))
+    
+    return normalized
+
+cities_locations_normalized = normalize_coordinates(
+    cities_locations, WIDTH, HEIGHT, PLOT_X_OFFSET, NODE_RADIUS
+)
 
 
 # Using att48 benchmark
@@ -93,9 +138,13 @@ def process_frame():
     draw_plot(screen, list(range(len(best_fitness_values))),
               best_fitness_values, y_label="Fitness - Distance (pxls)")
 
-    draw_cities(screen, cities_locations, RED, NODE_RADIUS)
-    draw_paths(screen, best_solution, BLUE, width=3)
-    draw_paths(screen, population[1], rgb_color=(128, 128, 128), width=1)
+    # Map solutions to normalized coordinates for drawing
+    best_solution_normalized = [cities_locations_normalized[cities_locations.index(city)] for city in best_solution]
+    second_solution_normalized = [cities_locations_normalized[cities_locations.index(city)] for city in population[1]]
+
+    draw_cities(screen, cities_locations_normalized, RED, NODE_RADIUS)
+    draw_paths(screen, best_solution_normalized, BLUE, width=3)
+    draw_paths(screen, second_solution_normalized, rgb_color=(128, 128, 128), width=1)
 
     print(f"Generation {generation}: Best fitness = {round(best_fitness, 2)}")
 
