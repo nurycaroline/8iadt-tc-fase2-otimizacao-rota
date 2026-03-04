@@ -24,7 +24,7 @@ source ambiente_virtual/bin/activate
 ### Instalação das dependencias
 
 ```bash
-pip install -r requirements.txt
+pip install -r src/requirements.txt
 ```
 
 ### Usuários MAC
@@ -36,5 +36,5 @@ brew install sdl2 sdl2_image sdl2_mixer sdl2_ttf pkg-config
 ### Executando
 
 ```bash
-python tsp.py
+python src/tsp.py
 ```
