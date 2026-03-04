@@ -2,7 +2,8 @@ import pygame
 from pygame.locals import *
 import random
 import itertools
-from genetic_algorithm import mutate, order_crossover, generate_random_population, calculate_fitness, sort_population, default_problems
+import os
+from genetic_algorithm import mutate, order_crossover, generate_random_population, calculate_fitness, sort_population, get_coordinates_from_csv
 from draw_functions import draw_paths, draw_plot, draw_cities
 import sys
 import numpy as np
@@ -37,7 +38,8 @@ BLUE = (0, 0, 255)
 
 # # Using Deault Problems: 10, 12 or 15
 WIDTH, HEIGHT = 800, 400
-cities_locations = default_problems[15]
+csv_path = os.path.join(os.path.dirname(__file__), 'data', 'data.csv')
+cities_locations = get_coordinates_from_csv(csv_path)[:15]
 
 
 # Using att48 benchmark

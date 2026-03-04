@@ -3,6 +3,7 @@
 import random
 import math
 import copy 
+import csv
 from typing import List, Tuple
 
 default_problems = {
@@ -11,6 +12,25 @@ default_problems = {
 12:[(728, 67), (560, 160), (602, 312), (712, 148), (535, 340), (720, 354), (568, 300), (629, 260), (539, 46), (634, 343), (491, 135), (768, 161)],
 15:[(512, 317), (741, 72), (552, 50), (772, 346), (637, 12), (589, 131), (732, 165), (605, 15), (730, 38), (576, 216), (589, 381), (711, 387), (563, 228), (494, 22), (787, 288)]
 }
+
+def get_coordinates_from_csv(csv_path: str) -> List[Tuple[float, float]]:
+    """
+    Read coordinates from a CSV file and return them as a list of tuples.
+    
+    Parameters:
+    - csv_path (str): Path to the CSV file containing latitude and longitude columns.
+    
+    Returns:
+    List[Tuple[float, float]]: A list of coordinate tuples (latitude, longitude).
+    """
+    coordinates = []
+    with open(csv_path, 'r') as file:
+        csv_reader = csv.DictReader(file)
+        for row in csv_reader:
+            lat = float(row['latitude'])
+            lon = float(row['longitude'])
+            coordinates.append((lat, lon))
+    return coordinates
 
 def generate_random_population(cities_location: List[Tuple[float, float]], population_size: int) -> List[List[Tuple[float, float]]]:
     """
