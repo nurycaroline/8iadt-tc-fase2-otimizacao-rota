@@ -6,7 +6,6 @@ Created on Fri Dec 22 16:03:11 2023
 """
 import pylab
 import matplotlib.pyplot as plt
-import matplotlib.pyplot as plt
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 import matplotlib
 import pygame
@@ -40,7 +39,8 @@ def draw_plot(screen: pygame.Surface, x: list, y: list, x_label: str = 'Generati
     size = canvas.get_width_height()
     surf = pygame.image.fromstring(raw_data, size, "ARGB")
     screen.blit(surf, (0, 0))
-    
+    plt.close(fig)
+
 def draw_cities(screen: pygame.Surface, cities_locations: List[Tuple[int, int]], rgb_color: Tuple[int, int, int], node_radius: int) -> None:
     """
     Draws circles representing cities on the given Pygame screen.

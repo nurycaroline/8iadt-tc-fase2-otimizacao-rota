@@ -1,3 +1,6 @@
+import datetime
+import time
+
 import pygame
 from pygame.locals import *
 import random
@@ -9,6 +12,7 @@ import sys
 import numpy as np
 import pygame
 
+from save_experiment_results import save_experiment_results
 
 # Define constant values
 # pygame
@@ -18,9 +22,9 @@ FPS = 30
 PLOT_X_OFFSET = 450
 
 # GA
-N_CITIES = 15
-POPULATION_SIZE = 100
-N_GENERATIONS = None
+N_CITIES = 60
+POPULATION_SIZE = 300
+N_GENERATIONS = 3000
 MUTATION_PROBABILITY = 0.5
 
 # Define colors
@@ -112,12 +116,14 @@ generation_counter = itertools.count(start=1)  # Start the counter at 1
 
 # Create Initial Population
 # TODO:- use some heuristic like Nearest Neighbour our Convex Hull to initialize
+
+start_execution_time = time.time()
 population = generate_random_population(cities_locations, POPULATION_SIZE)
 best_fitness_values = []
 best_solutions = []
 
 def process_generation():
-    global population, best_fitness_values, best_solutions
+    global population, best_fitness_values, best_solutions, current_generation
 
     generation = next(generation_counter)
 
@@ -134,6 +140,8 @@ def process_generation():
     best_solutions.append(best_solution)
 
     print(f"Generation {generation}: Best fitness = {round(best_fitness, 2)}")
+
+    current_generation += 1
 
     new_population = [population[0]]  # Keep the best individual: ELITISM
 
@@ -182,6 +190,7 @@ def draw_frame(show_second_best=True, paused=False):
 running = True
 paused = False
 show_second_best = True
+current_generation = 0
 while running:
     should_redraw = False
     
@@ -199,6 +208,10 @@ while running:
                 should_redraw = True
 
     keys = pygame.key.get_pressed()
+
+    if current_generation == N_GENERATIONS:
+        paused = True
+        should_redraw = True
     
     if not paused or keys[pygame.K_RIGHT]:
         process_generation()
@@ -207,6 +220,17 @@ while running:
         draw_frame(show_second_best, paused)
 
     clock.tick(FPS)
+
+execution_time = time.time() - start_execution_time
+
+current_config = {
+    "n_cities": N_CITIES,
+    "pop_size": POPULATION_SIZE,
+    "mutation_prob": MUTATION_PROBABILITY
+}
+
+# Chamando o método para salvar os resultados desta execução
+save_experiment_results(current_config, best_fitness_values, population[0], execution_time, "population_size_300_5n")
 
 
 # TODO: save the best individual in a file if it is better than the one saved.
