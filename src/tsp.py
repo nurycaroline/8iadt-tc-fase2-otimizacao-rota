@@ -172,8 +172,9 @@ def process_generation():
 def draw_frame(show_second_best=True, paused=False):
     screen.fill(WHITE)
 
+    distance_km = [d / 1000 for d in best_fitness_values]
     draw_plot(screen, list(range(len(best_fitness_values))),
-              best_fitness_values, y_label="Fitness - Distance (meters)")
+              distance_km, y_label="Fitness - Distance (km)")
     
     draw_controls_info(screen, paused, show_second_best)
 
