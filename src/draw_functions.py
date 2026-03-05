@@ -161,3 +161,60 @@ def draw_controls_info(screen: pygame.Surface, paused: bool, show_second_best: b
         screen.blit(text_surface, (x_start, y_current))
         y_current += line_height
 
+
+def draw_paths_with_origin(screen: pygame.Surface, origin: Tuple[int, int], path: List[Tuple[int, int]], rgb_color: Tuple[int, int, int], width: int = 1) -> None:
+    """
+    Draw path including connections from origin to first stop and last stop back to origin.
+    
+    Parameters:
+    - screen (pygame.Surface): The Pygame surface to draw on.
+    - origin (Tuple[int, int]): The origin point coordinates.
+    - path (List[Tuple[int, int]]): List of coordinates representing the path.
+    - rgb_color (Tuple[int, int, int]): RGB values for the color of the path.
+    - width (int): Width of the path lines (default is 1).
+    """
+    if len(path) == 0:
+        return
+    
+    pygame.draw.line(screen, rgb_color, origin, path[0], width)
+    
+    if len(path) > 1:
+        pygame.draw.lines(screen, rgb_color, False, path, width=width)
+    
+    pygame.draw.line(screen, rgb_color, path[-1], origin, width)
+
+
+def draw_shaded_paths_with_origin(screen: pygame.Surface, origin: Tuple[int, int], path: List[Tuple[int, int]], start_color: Tuple[int, int, int], end_color: Tuple[int, int, int], width: int = 1) -> None:
+    """
+    Draw path with color gradient including connections to origin.
+    
+    Parameters:
+    - screen (pygame.Surface): The Pygame surface to draw on.
+    - origin (Tuple[int, int]): The origin point coordinates.
+    - path (List[Tuple[int, int]]): List of coordinates representing the path.
+    - start_color (Tuple[int, int, int]): RGB values for the starting color.
+    - end_color (Tuple[int, int, int]): RGB values for the ending color.
+    - width (int): Width of the path lines (default is 1).
+    """
+    if len(path) == 0:
+        return
+    
+    num_segments = len(path) + 1
+    
+    t = 0
+    interpolated_color = start_color
+    pygame.draw.line(screen, interpolated_color, origin, path[0], width)
+    
+    for i in range(len(path) - 1):
+        t = (i + 1) / num_segments
+        interpolated_color = (
+            int(start_color[0] + (end_color[0] - start_color[0]) * t),
+            int(start_color[1] + (end_color[1] - start_color[1]) * t),
+            int(start_color[2] + (end_color[2] - start_color[2]) * t)
+        )
+        pygame.draw.line(screen, interpolated_color, path[i], path[i + 1], width)
+    
+    t = 1.0
+    interpolated_color = end_color
+    pygame.draw.line(screen, interpolated_color, path[-1], origin, width)
+

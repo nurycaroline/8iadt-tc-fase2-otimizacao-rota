@@ -61,21 +61,36 @@ def calculate_distance(point1: Tuple[float, float], point2: Tuple[float, float])
     return math.sqrt((point1[0] - point2[0]) ** 2 + (point1[1] - point2[1]) ** 2)
 
 
-def calculate_fitness(path: List[Tuple[float, float]]) -> float:
+def calculate_fitness(path: List[Tuple[float, float]], origin: Tuple[float, float] = None) -> float:
     """
     Calculate the fitness of a given path based on the total Euclidean distance.
+    If origin is provided, includes distance from origin to first stop and last stop back to origin.
 
     Parameters:
     - path (List[Tuple[float, float]]): A list of tuples representing the path,
       where each tuple contains the coordinates of a point.
+    - origin (Tuple[float, float], optional): The origin point to start and end the route.
 
     Returns:
     float: The total Euclidean distance of the path.
     """
     distance = 0
     n = len(path)
-    for i in range(n):
-        distance += calculate_distance(path[i], path[(i + 1) % n])
+    
+    if origin is not None:
+        # Add distance from origin to first stop
+        distance += calculate_distance(origin, path[0])
+        
+        # Add distances between stops
+        for i in range(n - 1):
+            distance += calculate_distance(path[i], path[i + 1])
+        
+        # Add distance from last stop back to origin
+        distance += calculate_distance(path[n - 1], origin)
+    else:
+        # Original circular path calculation
+        for i in range(n):
+            distance += calculate_distance(path[i], path[(i + 1) % n])
 
     return distance
 

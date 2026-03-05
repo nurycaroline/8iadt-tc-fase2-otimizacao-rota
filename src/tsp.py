@@ -4,7 +4,7 @@ import random
 import itertools
 import os
 from genetic_algorithm import mutate, order_crossover, generate_random_population, calculate_fitness, sort_population, get_coordinates_from_csv
-from draw_functions import draw_paths, draw_plot, draw_cities, draw_shaded_paths, draw_controls_info
+from draw_functions import draw_plot, draw_cities, draw_controls_info, draw_paths_with_origin, draw_shaded_paths_with_origin
 import sys
 import numpy as np
 import pygame
@@ -38,7 +38,11 @@ BLUE = (0, 0, 255)
 
 # # Using Deault Problems: 10, 12 or 15
 csv_path = os.path.join(os.path.dirname(__file__), 'data', 'data.csv')
-cities_locations = get_coordinates_from_csv(csv_path)
+all_cities = get_coordinates_from_csv(csv_path)
+
+# Extract ORIGIN point (first city) and remove it from the list
+origin_city = all_cities[0]
+cities_locations = all_cities[1:]
 
 # Normalize coordinates once for rendering
 def normalize_coordinates(cities, width, height, x_offset, node_radius):
@@ -82,9 +86,12 @@ def normalize_coordinates(cities, width, height, x_offset, node_radius):
     
     return normalized
 
-cities_locations_normalized = normalize_coordinates(
-    cities_locations, WIDTH, HEIGHT, PLOT_X_OFFSET, NODE_RADIUS
+# Normalize both origin and regular cities
+all_cities_normalized = normalize_coordinates(
+    [origin_city] + cities_locations, WIDTH, HEIGHT, PLOT_X_OFFSET, NODE_RADIUS
 )
+origin_city_normalized = all_cities_normalized[0]
+cities_locations_normalized = all_cities_normalized[1:]
 
 
 # Using att48 benchmark
@@ -122,12 +129,12 @@ def process_generation():
     generation = next(generation_counter)
 
     population_fitness = [calculate_fitness(
-        individual) for individual in population]
+        individual, origin_city) for individual in population]
 
     population, population_fitness = sort_population(
         population,  population_fitness)
 
-    best_fitness = calculate_fitness(population[0])
+    best_fitness = calculate_fitness(population[0], origin_city)
     best_solution = population[0]
 
     best_fitness_values.append(best_fitness)
@@ -170,10 +177,15 @@ def draw_frame(show_second_best=True, paused=False):
     best_solution_normalized = [cities_locations_normalized[cities_locations.index(city)] for city in best_solution]
     second_solution_normalized = [cities_locations_normalized[cities_locations.index(city)] for city in population[1]]
 
-    draw_cities(screen, cities_locations_normalized, RED, NODE_RADIUS)
-    draw_shaded_paths(screen, best_solution_normalized, start_color=(94, 255, 0), end_color=(240, 247, 195), width=3)
+    # Draw paths including origin connections
     if show_second_best:
-        draw_paths(screen, second_solution_normalized, rgb_color=(128, 128, 128), width=1)
+        draw_paths_with_origin(screen, origin_city_normalized, second_solution_normalized, rgb_color=(128, 128, 128), width=1)
+    # Draw best solution afterwards so it's fully visible
+    draw_shaded_paths_with_origin(screen, origin_city_normalized, best_solution_normalized, start_color=(94, 255, 0), end_color=(66, 135, 245), width=3)
+    
+    # Draw cities (regular cities in RED, origin in BLUE)
+    draw_cities(screen, cities_locations_normalized, RED, NODE_RADIUS)
+    pygame.draw.circle(screen, BLUE, origin_city_normalized, NODE_RADIUS + 2)  # Origin slightly larger
 
     pygame.display.flip()
 
