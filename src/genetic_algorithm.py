@@ -4,7 +4,8 @@ import random
 import math
 import copy 
 import csv
-from typing import List, Tuple
+from typing import List, Tuple, Literal
+from geopy.distance import geodesic
 
 default_problems = {
 5: [(733, 251), (706, 87), (546, 97), (562, 49), (576, 253)],
@@ -47,7 +48,7 @@ def generate_random_population(cities_location: List[Tuple[float, float]], popul
     return [random.sample(cities_location, len(cities_location)) for _ in range(population_size)]
 
 
-def calculate_distance(point1: Tuple[float, float], point2: Tuple[float, float]) -> float:
+def calculate_euclidean_distance(point1: Tuple[float, float], point2: Tuple[float, float]) -> float:
     """
     Calculate the Euclidean distance between two points.
 
@@ -61,36 +62,44 @@ def calculate_distance(point1: Tuple[float, float], point2: Tuple[float, float])
     return math.sqrt((point1[0] - point2[0]) ** 2 + (point1[1] - point2[1]) ** 2)
 
 
-def calculate_fitness(path: List[Tuple[float, float]], origin: Tuple[float, float] = None) -> float:
+def calculate_fitness(path: List[Tuple[float, float]], origin: Tuple[float, float] = None, coordinate_type: Literal['euclidean', 'gps'] = 'euclidean') -> float:
     """
-    Calculate the fitness of a given path based on the total Euclidean distance.
+    Calculate the fitness of a given path based on the total distance.
     If origin is provided, includes distance from origin to first stop and last stop back to origin.
 
     Parameters:
     - path (List[Tuple[float, float]]): A list of tuples representing the path,
       where each tuple contains the coordinates of a point.
     - origin (Tuple[float, float], optional): The origin point to start and end the route.
+    - coordinate_type (Literal['euclidean', 'gps']): Type of coordinates.
+      'euclidean' for pixel/cartesian coordinates, 'gps' for latitude/longitude.
 
     Returns:
-    float: The total Euclidean distance of the path.
+    float: The total distance of the path (pixels for euclidean, meters for gps).
     """
     distance = 0
     n = len(path)
     
+    # Select distance function based on coordinate type
+    if coordinate_type == 'gps':
+        distance_func = lambda p1, p2: geodesic(p1, p2).meters
+    else:
+        distance_func = calculate_euclidean_distance
+    
     if origin is not None:
         # Add distance from origin to first stop
-        distance += calculate_distance(origin, path[0])
+        distance += distance_func(origin, path[0])
         
         # Add distances between stops
         for i in range(n - 1):
-            distance += calculate_distance(path[i], path[i + 1])
+            distance += distance_func(path[i], path[i + 1])
         
         # Add distance from last stop back to origin
-        distance += calculate_distance(path[n - 1], origin)
+        distance += distance_func(path[n - 1], origin)
     else:
         # Original circular path calculation
         for i in range(n):
-            distance += calculate_distance(path[i], path[(i + 1) % n])
+            distance += distance_func(path[i], path[(i + 1) % n])
 
     return distance
 

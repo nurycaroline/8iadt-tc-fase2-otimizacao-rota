@@ -121,7 +121,8 @@ generation_counter = itertools.count(start=1)  # Start the counter at 1
 # TODO:- use some heuristic like Nearest Neighbour our Convex Hull to initialize
 population = generate_random_population(cities_locations, POPULATION_SIZE)
 best_fitness_values = []
-best_solutions = []
+# Commented during development to save memory.. TODO: keep only the last N best solutions to use in production
+# best_solutions = []
 
 def process_generation():
     global population, best_fitness_values, best_solutions
@@ -129,16 +130,16 @@ def process_generation():
     generation = next(generation_counter)
 
     population_fitness = [calculate_fitness(
-        individual, origin_city) for individual in population]
+        individual, origin_city, coordinate_type='gps') for individual in population]
 
     population, population_fitness = sort_population(
         population,  population_fitness)
 
-    best_fitness = calculate_fitness(population[0], origin_city)
-    best_solution = population[0]
+    best_fitness = calculate_fitness(population[0], origin_city, coordinate_type='gps')
+    # best_solution = population[0]
 
     best_fitness_values.append(best_fitness)
-    best_solutions.append(best_solution)
+    # best_solutions.append(best_solution)
 
     print(f"Generation {generation}: Best fitness = {round(best_fitness, 2)}")
 
@@ -168,7 +169,7 @@ def draw_frame(show_second_best=True, paused=False):
     screen.fill(WHITE)
 
     draw_plot(screen, list(range(len(best_fitness_values))),
-              best_fitness_values, y_label="Fitness - Distance (pxls)")
+              best_fitness_values, y_label="Fitness - Distance (meters)")
     
     draw_controls_info(screen, paused, show_second_best)
 
