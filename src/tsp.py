@@ -4,6 +4,7 @@ import random
 import itertools
 import os
 from genetic_algorithm import mutate, order_crossover, generate_random_population, calculate_fitness, sort_population, get_coordinates_from_csv
+from distance_matrix import DistanceMatrix
 from draw_functions import draw_plot, draw_cities, draw_controls_info, draw_paths_with_origin, draw_shaded_paths_with_origin
 import sys
 import numpy as np
@@ -43,6 +44,9 @@ all_cities = get_coordinates_from_csv(csv_path)
 # Extract ORIGIN point (first city) and remove it from the list
 origin_city = all_cities[0]
 cities_locations = all_cities[1:]
+
+# Precompute distance matrix once (avoids repeated geopy calls during evolution)
+distance_matrix = DistanceMatrix(all_cities, coordinate_type="gps")
 
 # Normalize coordinates once for rendering
 def normalize_coordinates(cities, width, height, x_offset, node_radius):
@@ -130,12 +134,12 @@ def process_generation():
     generation = next(generation_counter)
 
     population_fitness = [calculate_fitness(
-        individual, origin_city, coordinate_type='gps') for individual in population]
+        individual, origin_city, distance_matrix=distance_matrix) for individual in population]
 
     population, population_fitness = sort_population(
         population,  population_fitness)
 
-    best_fitness = calculate_fitness(population[0], origin_city, coordinate_type='gps')
+    best_fitness = population_fitness[0]
     # best_solution = population[0]
 
     best_fitness_values.append(best_fitness)

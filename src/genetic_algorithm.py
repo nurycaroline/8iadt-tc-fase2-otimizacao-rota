@@ -4,8 +4,10 @@ import random
 import math
 import copy 
 import csv
-from typing import List, Tuple, Literal
+from typing import List, Tuple, Literal, Optional
 from geopy.distance import geodesic
+
+from distance_matrix import DistanceMatrix
 
 default_problems = {
 5: [(733, 251), (706, 87), (546, 97), (562, 49), (576, 253)],
@@ -62,7 +64,12 @@ def calculate_euclidean_distance(point1: Tuple[float, float], point2: Tuple[floa
     return math.sqrt((point1[0] - point2[0]) ** 2 + (point1[1] - point2[1]) ** 2)
 
 
-def calculate_fitness(path: List[Tuple[float, float]], origin: Tuple[float, float] = None, coordinate_type: Literal['euclidean', 'gps'] = 'euclidean') -> float:
+def calculate_fitness(
+    path: List[Tuple[float, float]],
+    origin: Optional[Tuple[float, float]] = None,
+    distance_matrix: Optional[DistanceMatrix] = None,
+    coordinate_type: Literal["euclidean", "gps"] = "euclidean",
+) -> float:
     """
     Calculate the fitness of a given path based on the total distance.
     If origin is provided, includes distance from origin to first stop and last stop back to origin.
@@ -71,7 +78,8 @@ def calculate_fitness(path: List[Tuple[float, float]], origin: Tuple[float, floa
     - path (List[Tuple[float, float]]): A list of tuples representing the path,
       where each tuple contains the coordinates of a point.
     - origin (Tuple[float, float], optional): The origin point to start and end the route.
-    - coordinate_type (Literal['euclidean', 'gps']): Type of coordinates.
+    - distance_matrix (DistanceMatrix, optional): Precomputed distance matrix. When provided, used for O(1) lookups.
+    - coordinate_type (Literal['euclidean', 'gps']): Type of coordinates when distance_matrix is None.
       'euclidean' for pixel/cartesian coordinates, 'gps' for latitude/longitude.
 
     Returns:
@@ -79,25 +87,29 @@ def calculate_fitness(path: List[Tuple[float, float]], origin: Tuple[float, floa
     """
     distance = 0
     n = len(path)
-    
-    # Select distance function based on coordinate type
-    if coordinate_type == 'gps':
+
+    if distance_matrix is not None:
+        if origin is not None:
+            distance += distance_matrix.get_distance(origin, path[0])
+            for i in range(n - 1):
+                distance += distance_matrix.get_distance(path[i], path[i + 1])
+            distance += distance_matrix.get_distance(path[n - 1], origin)
+        else:
+            for i in range(n):
+                distance += distance_matrix.get_distance(path[i], path[(i + 1) % n])
+        return distance
+
+    if coordinate_type == "gps":
         distance_func = lambda p1, p2: geodesic(p1, p2).meters
     else:
         distance_func = calculate_euclidean_distance
-    
+
     if origin is not None:
-        # Add distance from origin to first stop
         distance += distance_func(origin, path[0])
-        
-        # Add distances between stops
         for i in range(n - 1):
             distance += distance_func(path[i], path[i + 1])
-        
-        # Add distance from last stop back to origin
         distance += distance_func(path[n - 1], origin)
     else:
-        # Original circular path calculation
         for i in range(n):
             distance += distance_func(path[i], path[(i + 1) % n])
 
