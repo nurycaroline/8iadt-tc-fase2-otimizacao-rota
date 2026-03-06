@@ -20,7 +20,7 @@ def compare_performance():
     plt.figure(figsize=(12, 6))
 
     # Compare the last 5 experiments
-    for experiment in history[-5:]:
+    for experiment in history[-3:]:
         label = f"ID: {experiment['experiment_id']} (Fitness: {experiment['results']['best_fitness']:.2f}) - Duration: {experiment['execution_time']:.2f}s"
         plt.plot(experiment['results']['fitness_evolution'], label=label)
 

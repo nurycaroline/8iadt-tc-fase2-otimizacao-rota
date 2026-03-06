@@ -5,8 +5,8 @@ from datetime import datetime
 
 def save_experiment_results(config, fitness_history, best_route, execution_time, experiment_id = None):
     """
-        Saves the current execution data into a persistent JSON file.
-        """
+    Saves the current execution data into a persistent JSON file.
+    """
     log_directory = "experiments"
     log_file = os.path.join(log_directory, "execution_history.json")
 

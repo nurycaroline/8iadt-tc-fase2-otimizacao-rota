@@ -6,13 +6,16 @@ from pygame.locals import *
 import random
 import itertools
 import os
-from genetic_algorithm import mutate, order_crossover, generate_random_population, calculate_fitness, sort_population, get_coordinates_from_csv
+from genetic_algorithm import mutate, order_crossover, generate_random_population, calculate_fitness, sort_population, \
+    get_coordinates_from_csv, generate_nearest_neighbour_route, generate_convex_hull_population, \
+    generate_hybrid_population
 from draw_functions import draw_paths, draw_plot, draw_cities, draw_shaded_paths, draw_controls_info
 import sys
 import numpy as np
 import pygame
 
 from save_experiment_results import save_experiment_results
+from src.distance_matrix import DistanceMatrix
 
 # Define constant values
 # pygame
@@ -23,8 +26,8 @@ PLOT_X_OFFSET = 450
 
 # GA
 N_CITIES = 60
-POPULATION_SIZE = 300
-N_GENERATIONS = 3000
+POPULATION_SIZE = 180
+N_GENERATIONS = 5000
 MUTATION_PROBABILITY = 0.5
 
 # Define colors
@@ -43,6 +46,9 @@ BLUE = (0, 0, 255)
 # # Using Deault Problems: 10, 12 or 15
 csv_path = os.path.join(os.path.dirname(__file__), 'data', 'data.csv')
 cities_locations = get_coordinates_from_csv(csv_path)
+
+# Precompute distance matrix once (avoids repeated geopy calls during evolution)
+distance_matrix = DistanceMatrix(cities_locations, coordinate_type="gps")
 
 # Normalize coordinates once for rendering
 def normalize_coordinates(cities, width, height, x_offset, node_radius):
@@ -118,7 +124,12 @@ generation_counter = itertools.count(start=1)  # Start the counter at 1
 # TODO:- use some heuristic like Nearest Neighbour our Convex Hull to initialize
 
 start_execution_time = time.time()
-population = generate_random_population(cities_locations, POPULATION_SIZE)
+
+# population = generate_random_population(cities_locations, POPULATION_SIZE)
+#population = generate_nearest_neighbour_route(cities_locations, distance_matrix, POPULATION_SIZE)
+population = generate_convex_hull_population(cities_locations, distance_matrix, POPULATION_SIZE)
+#population = generate_hybrid_population(cities_locations, distance_matrix, POPULATION_SIZE)
+
 best_fitness_values = []
 best_solutions = []
 
@@ -230,7 +241,7 @@ current_config = {
 }
 
 # Chamando o método para salvar os resultados desta execução
-save_experiment_results(current_config, best_fitness_values, population[0], execution_time, "population_size_300_5n")
+save_experiment_results(current_config, best_fitness_values, population[0], execution_time, "inicialization_with_convex_hull_3n")
 
 
 # TODO: save the best individual in a file if it is better than the one saved.

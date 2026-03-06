@@ -1,25 +1,33 @@
-
-
 import random
 import math
-import copy 
+import copy
 import csv
-from typing import List, Tuple
+from typing import List, Tuple, Literal, Optional
+from geopy.distance import geodesic
+import random
+import numpy as np
+from scipy.spatial import ConvexHull
+
+from distance_matrix import DistanceMatrix
 
 default_problems = {
-5: [(733, 251), (706, 87), (546, 97), (562, 49), (576, 253)],
-10:[(470, 169), (602, 202), (754, 239), (476, 233), (468, 301), (522, 29), (597, 171), (487, 325), (746, 232), (558, 136)],
-12:[(728, 67), (560, 160), (602, 312), (712, 148), (535, 340), (720, 354), (568, 300), (629, 260), (539, 46), (634, 343), (491, 135), (768, 161)],
-15:[(512, 317), (741, 72), (552, 50), (772, 346), (637, 12), (589, 131), (732, 165), (605, 15), (730, 38), (576, 216), (589, 381), (711, 387), (563, 228), (494, 22), (787, 288)]
+    5: [(733, 251), (706, 87), (546, 97), (562, 49), (576, 253)],
+    10: [(470, 169), (602, 202), (754, 239), (476, 233), (468, 301), (522, 29), (597, 171), (487, 325), (746, 232),
+         (558, 136)],
+    12: [(728, 67), (560, 160), (602, 312), (712, 148), (535, 340), (720, 354), (568, 300), (629, 260), (539, 46),
+         (634, 343), (491, 135), (768, 161)],
+    15: [(512, 317), (741, 72), (552, 50), (772, 346), (637, 12), (589, 131), (732, 165), (605, 15), (730, 38),
+         (576, 216), (589, 381), (711, 387), (563, 228), (494, 22), (787, 288)]
 }
+
 
 def get_coordinates_from_csv(csv_path: str) -> List[Tuple[float, float]]:
     """
     Read coordinates from a CSV file and return them as a list of tuples.
-    
+
     Parameters:
     - csv_path (str): Path to the CSV file containing latitude and longitude columns.
-    
+
     Returns:
     List[Tuple[float, float]]: A list of coordinate tuples (latitude, longitude).
     """
@@ -32,7 +40,9 @@ def get_coordinates_from_csv(csv_path: str) -> List[Tuple[float, float]]:
             coordinates.append((lat, lon))
     return coordinates
 
-def generate_random_population(cities_location: List[Tuple[float, float]], population_size: int) -> List[List[Tuple[float, float]]]:
+
+def generate_random_population(cities_location: List[Tuple[float, float]], population_size: int) -> List[
+    List[Tuple[float, float]]]:
     """
     Generate a random population of routes for a given set of cities.
 
@@ -47,7 +57,195 @@ def generate_random_population(cities_location: List[Tuple[float, float]], popul
     return [random.sample(cities_location, len(cities_location)) for _ in range(population_size)]
 
 
-def calculate_distance(point1: Tuple[float, float], point2: Tuple[float, float]) -> float:
+def generate_nearest_neighbour_route(cities, distance_matrix, population_size)-> List[
+    List[Tuple[float, float]]]:
+    """
+    Generate a population of routes using the nearest neighbour heuristic.
+    Parameters:
+        - cities (List[Tuple[float, float]]): A list of tuples representing the locations
+        of cities, where each tuple contains the latitude and longitude.
+        - distance_matrix (DistanceMatrix): A precomputed distance matrix for the cities.
+        - population_size (int): The size of the population, i.e., the number of routes
+        to generate.
+    Returns:
+        List[List[Tuple[float, float]]]: A list of routes, where each route is
+        represented as a list of city locations, generated using the nearest neighbour heuristic.
+
+    """
+    n = len(cities)
+    population = []
+
+    # Generate routes using the nearest neighbour heuristic starting from random cities
+
+    for _ in range(population_size):
+
+        start = random.randint(0, n - 1)
+
+        # Using Backtracking to generate a route based on the nearest neighbour heuristic
+
+        visited = [False] * n
+        route = []
+
+        current = start
+        visited[current] = True
+        route.append(cities[current])
+
+        for _ in range(n - 1):
+
+            nearest_city = None
+            nearest_distance = float("inf")
+
+            # Find the nearest unvisited city
+
+            for j in range(n):
+                if not visited[j]:
+
+                    d = distance_matrix.get_distance(
+                        cities[current],
+                        cities[j]
+                    )
+
+                    if d < nearest_distance:
+                        nearest_distance = d
+                        nearest_city = j
+
+            visited[nearest_city] = True
+            route.append(cities[nearest_city])
+            current = nearest_city
+
+        population.append(route)
+
+    return population
+
+def generate_convex_hull_population(cities, distance_matrix, population_size)-> List[
+    List[Tuple[float, float]]]:
+    """
+    Gera uma população inicial para o algoritmo genético usando
+    a heurística baseada em Convex Hull.
+
+    Parameters:
+        - cities (List[Tuple[float, float]]): A list of tuples representing the locations
+        of cities, where each tuple contains the latitude and longitude.
+        - distance_matrix (DistanceMatrix): A precomputed distance matrix for the cities.
+        - population_size (int): The size of the population, i.e., the number of routes
+        to generate.
+    Returns:
+        List[List[Tuple[float, float]]]: A list of routes, where each route is
+        represented as a list of city locations, generated using the nearest neighbour heuristic.
+
+    Estratégia:
+    1. Calcula o Convex Hull das cidades (cidades externas).
+    2. Usa essas cidades como base da rota.
+    3. Insere as cidades internas na posição que causa o menor aumento
+       na distância total da rota.
+
+    """
+
+    population = []
+
+    # Converte lista de cidades para array (necessário para ConvexHull)
+    cities_array = np.array(cities)
+
+    for _ in range(population_size):
+
+        # ConvexHull retorna os índices das cidades que formam o polígono convexo externo.
+
+        hull = ConvexHull(cities_array)
+
+        # Lista de índices das cidades do hull
+        hull_indices = list(hull.vertices)
+
+        # A rota começa com as cidades do hull
+        route_indices = hull_indices.copy()
+
+        remaining_cities = [
+            i for i in range(len(cities))
+            if i not in route_indices
+        ]
+
+        # embaralhar para gerar diversidade na população
+        random.shuffle(remaining_cities)
+
+        for city_idx in remaining_cities:
+
+            best_position = None
+            best_increase = float("inf")
+
+            # testar todas as posições possíveis da rota
+            for i in range(len(route_indices)):
+
+                a = route_indices[i]
+
+                b = route_indices[(i + 1) % len(route_indices)]
+
+                increase = (
+                    distance_matrix.get_distance(cities[a], cities[city_idx])
+                    + distance_matrix.get_distance(cities[city_idx], cities[b])
+                    - distance_matrix.get_distance(cities[a], cities[b])
+                )
+
+                # verificar se essa é a melhor posição
+                if increase < best_increase:
+                    best_increase = increase
+                    best_position = i + 1
+
+            route_indices.insert(best_position, city_idx)
+
+        route = [cities[i] for i in route_indices]
+
+        population.append(route)
+
+    return population
+
+def generate_hybrid_population(cities, distance_matrix, population_size)-> List[
+    List[Tuple[float, float]]]:
+    """
+    Gera uma população inicial híbrida usando três estratégias:
+
+    40% Random
+    30% Nearest Neighbor
+    30% Convex Hull Insertion
+
+    Cada metodo já existente é chamado separadamente e as populações
+    são combinadas em uma única população final.
+    """
+
+
+    # calcular quantidade de indivíduos por estratégia
+    n_random = int(population_size * 0.4)
+    n_nearest = int(population_size * 0.3)
+    n_hull = population_size - n_random - n_nearest
+
+    # gerar indivíduos random
+    random_population = generate_random_population(
+        cities,
+        n_random
+    )
+
+    # gerar indivíduos usando nearest neighbour
+    nearest_population = generate_nearest_neighbour_route(
+        cities,
+        distance_matrix,
+        n_nearest
+    )
+
+
+    # gerar indivíduos usando convex hull
+    hull_population = generate_convex_hull_population(
+        cities,
+        distance_matrix,
+        n_hull
+    )
+
+
+    # combinar todas as populações
+    return (
+        random_population +
+        nearest_population +
+        hull_population
+    )
+
+def calculate_euclidean_distance(point1: Tuple[float, float], point2: Tuple[float, float]) -> float:
     """
     Calculate the Euclidean distance between two points.
 
@@ -61,26 +259,60 @@ def calculate_distance(point1: Tuple[float, float], point2: Tuple[float, float])
     return math.sqrt((point1[0] - point2[0]) ** 2 + (point1[1] - point2[1]) ** 2)
 
 
-def calculate_fitness(path: List[Tuple[float, float]]) -> float:
+def calculate_fitness(
+        path: List[Tuple[float, float]],
+        origin: Optional[Tuple[float, float]] = None,
+        distance_matrix: Optional[DistanceMatrix] = None,
+        coordinate_type: Literal["euclidean", "gps"] = "euclidean",
+) -> float:
     """
-    Calculate the fitness of a given path based on the total Euclidean distance.
+    Calculate the fitness of a given path based on the total distance.
+    If origin is provided, includes distance from origin to first stop and last stop back to origin.
 
     Parameters:
     - path (List[Tuple[float, float]]): A list of tuples representing the path,
       where each tuple contains the coordinates of a point.
+    - origin (Tuple[float, float], optional): The origin point to start and end the route.
+    - distance_matrix (DistanceMatrix, optional): Precomputed distance matrix. When provided, used for O(1) lookups.
+    - coordinate_type (Literal['euclidean', 'gps']): Type of coordinates when distance_matrix is None.
+      'euclidean' for pixel/cartesian coordinates, 'gps' for latitude/longitude.
 
     Returns:
-    float: The total Euclidean distance of the path.
+    float: The total distance of the path (pixels for euclidean, meters for gps).
     """
     distance = 0
     n = len(path)
-    for i in range(n):
-        distance += calculate_distance(path[i], path[(i + 1) % n])
+
+    if distance_matrix is not None:
+        if origin is not None:
+            distance += distance_matrix.get_distance(origin, path[0])
+            for i in range(n - 1):
+                distance += distance_matrix.get_distance(path[i], path[i + 1])
+            distance += distance_matrix.get_distance(path[n - 1], origin)
+        else:
+            for i in range(n):
+                distance += distance_matrix.get_distance(path[i], path[(i + 1) % n])
+        return distance
+
+    if coordinate_type == "gps":
+        distance_func = lambda p1, p2: geodesic(p1, p2).meters
+    else:
+        distance_func = calculate_euclidean_distance
+
+    if origin is not None:
+        distance += distance_func(origin, path[0])
+        for i in range(n - 1):
+            distance += distance_func(path[i], path[i + 1])
+        distance += distance_func(path[n - 1], origin)
+    else:
+        for i in range(n):
+            distance += distance_func(path[i], path[(i + 1) % n])
 
     return distance
 
 
-def order_crossover(parent1: List[Tuple[float, float]], parent2: List[Tuple[float, float]]) -> List[Tuple[float, float]]:
+def order_crossover(parent1: List[Tuple[float, float]], parent2: List[Tuple[float, float]]) -> List[
+    Tuple[float, float]]:
     """
     Perform order crossover (OX) between two parent sequences to create a child sequence.
 
@@ -109,6 +341,7 @@ def order_crossover(parent1: List[Tuple[float, float]], parent2: List[Tuple[floa
 
     return child
 
+
 ### demonstration: crossover test code
 # Example usage:
 # parent1 = [(1, 1), (2, 2), (3, 3), (4,4), (5,5), (6, 6)]
@@ -135,9 +368,8 @@ def order_crossover(parent1: List[Tuple[float, float]], parent2: List[Tuple[floa
 #           for _ in range(3)]
 
 
-
-# TODO: implement a mutation_intensity and invert pieces of code instead of just swamping two. 
-def mutate(solution:  List[Tuple[float, float]], mutation_probability: float) ->  List[Tuple[float, float]]:
+# TODO: implement a mutation_intensity and invert pieces of code instead of just swamping two.
+def mutate(solution: List[Tuple[float, float]], mutation_probability: float) -> List[Tuple[float, float]]:
     """
     Mutate a solution by inverting a segment of the sequence with a given mutation probability.
 
@@ -152,20 +384,21 @@ def mutate(solution:  List[Tuple[float, float]], mutation_probability: float) ->
 
     # Check if mutation should occur    
     if random.random() < mutation_probability:
-        
+
         # Ensure there are at least two cities to perform a swap
         if len(solution) < 2:
             return solution
-    
+
         # Select a random index (excluding the last index) for swapping
         index = random.randint(0, len(solution) - 2)
-        
+
         # Swap the cities at the selected index and the next index
-        mutated_solution[index], mutated_solution[index + 1] = solution[index + 1], solution[index]   
-        
+        mutated_solution[index], mutated_solution[index + 1] = solution[index + 1], solution[index]
+
     return mutated_solution
 
-### Demonstration: mutation test code    
+
+### Demonstration: mutation test code
 # # Example usage:
 # original_solution = [(1, 1), (2, 2), (3, 3), (4, 4)]
 # mutation_probability = 1
@@ -175,7 +408,8 @@ def mutate(solution:  List[Tuple[float, float]], mutation_probability: float) ->
 # print("Mutated Solution:", mutated_solution)
 
 
-def sort_population(population: List[List[Tuple[float, float]]], fitness: List[float]) -> Tuple[List[List[Tuple[float, float]]], List[float]]:
+def sort_population(population: List[List[Tuple[float, float]]], fitness: List[float]) -> Tuple[
+    List[List[Tuple[float, float]]], List[float]]:
     """
     Sort a population based on fitness values.
 
@@ -200,53 +434,47 @@ def sort_population(population: List[List[Tuple[float, float]]], fitness: List[f
 
 if __name__ == '__main__':
     N_CITIES = 10
-    
+
     POPULATION_SIZE = 100
     N_GENERATIONS = 100
     MUTATION_PROBABILITY = 0.3
     cities_locations = [(random.randint(0, 100), random.randint(0, 100))
-              for _ in range(N_CITIES)]
-    
+                        for _ in range(N_CITIES)]
+
     # CREATE INITIAL POPULATION
     population = generate_random_population(cities_locations, POPULATION_SIZE)
 
     # Lists to store best fitness and generation for plotting
     best_fitness_values = []
     best_solutions = []
-    
+
     for generation in range(N_GENERATIONS):
-  
-        
-        population_fitness = [calculate_fitness(individual) for individual in population]    
-        
-        population, population_fitness = sort_population(population,  population_fitness)
-        
+
+        population_fitness = [calculate_fitness(individual) for individual in population]
+
+        population, population_fitness = sort_population(population, population_fitness)
+
         best_fitness = calculate_fitness(population[0])
         best_solution = population[0]
-           
+
         best_fitness_values.append(best_fitness)
-        best_solutions.append(best_solution)    
+        best_solutions.append(best_solution)
 
         print(f"Generation {generation}: Best fitness = {best_fitness}")
 
         new_population = [population[0]]  # Keep the best individual: ELITISM
-        
+
         while len(new_population) < POPULATION_SIZE:
-            
             # SELECTION
             parent1, parent2 = random.choices(population[:10], k=2)  # Select parents from the top 10 individuals
-            
+
             # CROSSOVER
             child1 = order_crossover(parent1, parent2)
-            
+
             ## MUTATION
             child1 = mutate(child1, MUTATION_PROBABILITY)
-            
+
             new_population.append(child1)
-            
-    
+
         print('generation: ', generation)
         population = new_population
-    
-
-
