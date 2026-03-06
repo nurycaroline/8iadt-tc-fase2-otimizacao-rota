@@ -64,26 +64,47 @@ def calculate_euclidean_distance(point1: Tuple[float, float], point2: Tuple[floa
     return math.sqrt((point1[0] - point2[0]) ** 2 + (point1[1] - point2[1]) ** 2)
 
 
-def calculate_fitness(
+def normalize_or_clamp(value: float, min_value: float, max_value: float) -> float:
+    """Normalize value from range [min_value, max_value] to [0, 1], capping value to [min_value, max_value]."""
+    if min_value >= max_value:
+        return 0.0  # no range, treat as best (lowest) for distance
+    capped = max(min_value, min(max_value, value))
+    return (capped - min_value) / (max_value - min_value)
+
+
+def _positional_fitness(seq: List[int]) -> float:
+    """Raw positional score: higher when high-priority (low value) items appear earlier."""
+    n = len(seq)
+    return sum((n - i) / v for i, v in enumerate(seq))
+
+
+def get_positional_fitness_limits(priorities: List[int]) -> Tuple[float, float]:
+    """Returns (min_fitness, max_fitness) for the given priority list (best=sorted, worst=reverse)."""
+    best_scenario = sorted(priorities)
+    worst_scenario = sorted(priorities, reverse=True)
+    max_fitness = _positional_fitness(best_scenario)
+    min_fitness = _positional_fitness(worst_scenario)
+    return min_fitness, max_fitness
+
+
+def calculate_distance(
     path: List[Tuple[float, float]],
     origin: Optional[Tuple[float, float]] = None,
     distance_matrix: Optional[DistanceMatrix] = None,
     coordinate_type: Literal["euclidean", "gps"] = "euclidean",
 ) -> float:
     """
-    Calculate the fitness of a given path based on the total distance.
+    Calculate the total distance of a given path.
     If origin is provided, includes distance from origin to first stop and last stop back to origin.
 
     Parameters:
-    - path (List[Tuple[float, float]]): A list of tuples representing the path,
-      where each tuple contains the coordinates of a point.
+    - path (List[Tuple[float, float]]): A list of tuples representing the path.
     - origin (Tuple[float, float], optional): The origin point to start and end the route.
     - distance_matrix (DistanceMatrix, optional): Precomputed distance matrix. When provided, used for O(1) lookups.
     - coordinate_type (Literal['euclidean', 'gps']): Type of coordinates when distance_matrix is None.
-      'euclidean' for pixel/cartesian coordinates, 'gps' for latitude/longitude.
 
     Returns:
-    float: The total distance of the path (pixels for euclidean, meters for gps).
+    float: The total distance (pixels for euclidean, meters for gps).
     """
     distance = 0
     n = len(path)
@@ -114,6 +135,45 @@ def calculate_fitness(
             distance += distance_func(path[i], path[(i + 1) % n])
 
     return distance
+
+
+def calculate_priority_fitness(
+    path_priorities: List[int],
+    min_priority_fitness: float,
+    max_priority_fitness: float,
+) -> float:
+    """
+    Normalized priority fitness for a path's priority order. Higher is better (ideal = 1).
+
+    Parameters:
+    - path_priorities: Priority values in route order (1=highest urgency).
+    - min_priority_fitness, max_priority_fitness: Pre-calculated bounds from get_positional_fitness_limits.
+
+    Returns:
+    float: Normalized score in [0, 1].
+    """
+    score = _positional_fitness(path_priorities)
+    return normalize_or_clamp(score, min_priority_fitness, max_priority_fitness)
+
+
+def calculate_fitness(
+    distance: float,
+    path_priorities: List[int],
+    distance_weight: float,
+    priority_weight: float,
+    min_distance: float,
+    max_distance: float,
+    min_priority_fitness: float,
+    max_priority_fitness: float,
+) -> float:
+    """
+    Combined fitness (lower is better): weighted sum of normalized distance and inverted priority score.
+    """
+    norm_distance = normalize_or_clamp(distance, min_distance, max_distance)
+    priority_score = calculate_priority_fitness(
+        path_priorities, min_priority_fitness, max_priority_fitness
+    )
+    return distance_weight * norm_distance + priority_weight * (1 - priority_score)
 
 
 def order_crossover(parent1: List[Tuple[float, float]], parent2: List[Tuple[float, float]]) -> List[Tuple[float, float]]:
@@ -253,11 +313,11 @@ if __name__ == '__main__':
     for generation in range(N_GENERATIONS):
   
         
-        population_fitness = [calculate_fitness(individual) for individual in population]    
+        population_fitness = [calculate_distance(individual) for individual in population]    
         
         population, population_fitness = sort_population(population,  population_fitness)
         
-        best_fitness = calculate_fitness(population[0])
+        best_fitness = calculate_distance(population[0])
         best_solution = population[0]
            
         best_fitness_values.append(best_fitness)

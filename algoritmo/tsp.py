@@ -3,9 +3,19 @@ from pygame.locals import *
 import random
 import itertools
 import os
-from genetic_algorithm import mutate, order_crossover, generate_random_population, calculate_fitness, sort_population, get_coordinates_from_csv
+from genetic_algorithm import (
+    mutate,
+    order_crossover,
+    generate_random_population,
+    calculate_fitness,
+    calculate_distance,
+    calculate_priority_fitness,
+    sort_population,
+    get_positional_fitness_limits,
+)
+from deliveries import get_deliveries_from_csv
 from distance_matrix import DistanceMatrix
-from draw_functions import draw_plot, draw_cities, draw_controls_info, draw_paths_with_origin, draw_shaded_paths_with_origin
+from draw_functions import draw_plot, draw_two_plots, draw_cities, draw_cities_with_colors, draw_controls_info, draw_paths_with_origin, draw_shaded_paths_with_origin
 import sys
 import numpy as np
 import pygame
@@ -20,15 +30,20 @@ PLOT_X_OFFSET = 450
 
 # GA
 N_CITIES = 15
-POPULATION_SIZE = 100
+POPULATION_SIZE = 180
 N_GENERATIONS = None
 MUTATION_PROBABILITY = 0.5
+PRIORITY_WEIGHT = 0.7
+DISTANCE_WEIGHT = 0.3
 
 # Define colors
 WHITE = (255, 255, 255)
 BLACK = (0, 0, 0)
 RED = (255, 0, 0)
 BLUE = (0, 0, 255)
+# Priority colors: high priority (low number) -> low priority (high number)
+PRIORITY_HIGH_COLOR = (245, 68, 5)
+PRIORITY_LOW_COLOR = (250, 211, 92)
 
 
 # Initialize problem
@@ -39,13 +54,34 @@ BLUE = (0, 0, 255)
 
 # # Using Deault Problems: 10, 12 or 15
 csv_path = os.path.join(os.path.dirname(__file__), 'data', 'data.csv')
-all_cities = get_coordinates_from_csv(csv_path)
+deliveries = get_deliveries_from_csv(csv_path)
 
-# Extract ORIGIN point (first city) and remove it from the list
-origin_city = all_cities[0]
-cities_locations = all_cities[1:]
+# Separate origin (priority = -1), coordinates, and priorities
+origin_city = deliveries[0][:2]
+cities_locations = [d[:2] for d in deliveries[1:]]
+priorities = [d[2] for d in deliveries[1:]]
+
+# Pre-calculate priority fitness bounds (once, used for all generations)
+min_priority_fitness, max_priority_fitness = get_positional_fitness_limits(priorities)
+
+# Priority lookup per coordinate (for path order -> priority list)
+priority_map = {coord: priority for coord, priority in zip(cities_locations, priorities)}
+
+# Priority -> color scale: RED (higher priority, lower number) to YELLOW (lower priority, higher number)
+unique_priority_levels = sorted(set(priorities))
+n_levels = len(unique_priority_levels)
+priority_to_color = {}
+for i, p in enumerate(unique_priority_levels):
+    t = i / (n_levels - 1) if n_levels > 1 else 0
+    priority_to_color[p] = (
+        int(PRIORITY_HIGH_COLOR[0] + (PRIORITY_LOW_COLOR[0] - PRIORITY_HIGH_COLOR[0]) * t),
+        int(PRIORITY_HIGH_COLOR[1] + (PRIORITY_LOW_COLOR[1] - PRIORITY_HIGH_COLOR[1]) * t),
+        int(PRIORITY_HIGH_COLOR[2] + (PRIORITY_LOW_COLOR[2] - PRIORITY_HIGH_COLOR[2]) * t),
+    )
+city_colors = [priority_to_color[p] for p in priorities]
 
 # Precompute distance matrix once (avoids repeated geopy calls during evolution)
+all_cities = [origin_city] + cities_locations
 distance_matrix = DistanceMatrix(all_cities, coordinate_type="gps")
 
 # Normalize coordinates once for rendering
@@ -125,25 +161,53 @@ generation_counter = itertools.count(start=1)  # Start the counter at 1
 # TODO:- use some heuristic like Nearest Neighbour our Convex Hull to initialize
 population = generate_random_population(cities_locations, POPULATION_SIZE)
 best_fitness_values = []
-# Commented during development to save memory.. TODO: keep only the last N best solutions to use in production
-# best_solutions = []
+best_distance_values = []  # best route distance in meters per generation
+best_priority_fitness_values = []  # best priority fitness (0-1) per generation
 
 def process_generation():
-    global population, best_fitness_values, best_solutions
+    global population, best_fitness_values, best_distance_values, best_priority_fitness_values
 
     generation = next(generation_counter)
 
-    population_fitness = [calculate_fitness(
-        individual, origin_city, distance_matrix=distance_matrix) for individual in population]
+    # Calculate raw distances once for all individuals
+    distances = [
+        calculate_distance(individual, origin_city, distance_matrix=distance_matrix)
+        for individual in population
+    ]
+    min_dist, max_dist = min(distances), max(distances)
+
+    # Combined fitness using pre-calculated distances
+    population_fitness = [
+        calculate_fitness(
+            distance=dist,
+            path_priorities=[priority_map[coord] for coord in individual],
+            distance_weight=DISTANCE_WEIGHT,
+            priority_weight=PRIORITY_WEIGHT,
+            min_distance=min_dist,
+            max_distance=max_dist,
+            min_priority_fitness=min_priority_fitness,
+            max_priority_fitness=max_priority_fitness,
+        )
+        for dist, individual in zip(distances, population)
+    ]
 
     population, population_fitness = sort_population(
-        population,  population_fitness)
+        population, population_fitness)
 
     best_fitness = population_fitness[0]
-    # best_solution = population[0]
+    best_individual = population[0]
 
     best_fitness_values.append(best_fitness)
-    # best_solutions.append(best_solution)
+    best_distance_values.append(
+        calculate_distance(best_individual, origin_city, distance_matrix=distance_matrix)
+    )
+    best_priority_fitness_values.append(
+        calculate_priority_fitness(
+            [priority_map[coord] for coord in best_individual],
+            min_priority_fitness,
+            max_priority_fitness,
+        )
+    )
 
     print(f"Generation {generation}: Best fitness = {round(best_fitness, 2)}")
 
@@ -172,11 +236,19 @@ def process_generation():
 def draw_frame(show_second_best=True, paused=False):
     screen.fill(WHITE)
 
-    distance_km = [d / 1000 for d in best_fitness_values]
-    draw_plot(screen, list(range(len(best_fitness_values))),
-              distance_km, y_label="Fitness - Distance (km)")
-    
-    draw_controls_info(screen, paused, show_second_best)
+    best_distance_km = [d / 1000 for d in best_distance_values]
+    generations = list(range(len(best_distance_km)))
+    draw_two_plots(
+        screen,
+        generations,
+        best_distance_km,
+        best_priority_fitness_values,
+        x_label="Generation",
+        y_label1="Distance (km)",
+        y_label2="Priority fitness",
+    )
+
+    # draw_controls_info(screen, paused, show_second_best)
 
     # Map solutions to normalized coordinates for drawing
     best_solution = population[0]
@@ -189,8 +261,8 @@ def draw_frame(show_second_best=True, paused=False):
     # Draw best solution afterwards so it's fully visible
     draw_shaded_paths_with_origin(screen, origin_city_normalized, best_solution_normalized, start_color=(94, 255, 0), end_color=(66, 135, 245), width=3)
     
-    # Draw cities (regular cities in RED, origin in BLUE)
-    draw_cities(screen, cities_locations_normalized, RED, NODE_RADIUS)
+    # Draw cities by priority (RED = highest, YELLOW = lowest); origin in BLUE
+    draw_cities_with_colors(screen, cities_locations_normalized, city_colors, NODE_RADIUS)
     pygame.draw.circle(screen, BLUE, origin_city_normalized, NODE_RADIUS + 2)  # Origin slightly larger
 
     pygame.display.flip()

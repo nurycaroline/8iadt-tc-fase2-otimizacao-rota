@@ -40,7 +40,39 @@ def draw_plot(screen: pygame.Surface, x: list, y: list, x_label: str = 'Generati
     size = canvas.get_width_height()
     surf = pygame.image.fromstring(raw_data, size, "ARGB")
     screen.blit(surf, (0, 0))
-    
+
+
+def draw_two_plots(
+    screen: pygame.Surface,
+    x: list,
+    y1: list,
+    y2: list,
+    x_label: str = "Generation",
+    y_label1: str = "Distance (km)",
+    y_label2: str = "Priority fitness",
+) -> None:
+    """
+    Draw two stacked subplots (same x) on the Pygame screen.
+    """
+    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(4.5, 8), dpi=100)
+    ax1.plot(x, y1)
+    ax1.set_ylabel(y_label1)
+    ax1.set_xlabel(x_label)
+    ax2.plot(x, y2)
+    ax2.set_ylabel(y_label2)
+    ax2.set_xlabel(x_label)
+    plt.tight_layout()
+
+    canvas = FigureCanvasAgg(fig)
+    canvas.draw()
+    renderer = canvas.get_renderer()
+    raw_data = renderer.tostring_argb()
+    size = canvas.get_width_height()
+    surf = pygame.image.fromstring(raw_data, size, "ARGB")
+    screen.blit(surf, (0, 0))
+    plt.close(fig)
+
+
 def draw_cities(screen: pygame.Surface, cities_locations: List[Tuple[int, int]], rgb_color: Tuple[int, int, int], node_radius: int) -> None:
     """
     Draws circles representing cities on the given Pygame screen.
@@ -55,6 +87,25 @@ def draw_cities(screen: pygame.Surface, cities_locations: List[Tuple[int, int]],
     None
     """
     for city_location in cities_locations:
+        pygame.draw.circle(screen, rgb_color, city_location, node_radius)
+
+
+def draw_cities_with_colors(
+    screen: pygame.Surface,
+    cities_locations: List[Tuple[int, int]],
+    colors: List[Tuple[int, int, int]],
+    node_radius: int,
+) -> None:
+    """
+    Draws circles representing cities, each with its own color (e.g. by priority).
+
+    Parameters:
+    - screen: The Pygame surface on which to draw the cities.
+    - cities_locations: List of (x, y) coordinates of cities.
+    - colors: List of (R, G, B) per city, same length as cities_locations.
+    - node_radius: Radius of the city circles.
+    """
+    for city_location, rgb_color in zip(cities_locations, colors):
         pygame.draw.circle(screen, rgb_color, city_location, node_radius)
 
 
