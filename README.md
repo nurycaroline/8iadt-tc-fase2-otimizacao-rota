@@ -87,9 +87,9 @@ Documentação interativa completa disponível em http://localhost:8000/docs (Sw
 
 | Método   | Endpoint          | Descrição              |
 |----------|-------------------|------------------------|
-| `GET`    | `/insumos`        | Listar todos os insumos |
+| `GET`    | `/insumos/`       | Listar todos os insumos |
 | `GET`    | `/insumos/{id}`   | Buscar insumo por id   |
-| `POST`   | `/insumos`        | Criar novo insumo      |
+| `POST`   | `/insumos/`       | Criar novo insumo      |
 | `PUT`    | `/insumos/{id}`   | Atualizar insumo       |
 | `DELETE` | `/insumos/{id}`   | Deletar insumo         |
 
