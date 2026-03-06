@@ -10,9 +10,13 @@ import matplotlib.pyplot as plt
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 import matplotlib
 import pygame
-from typing import List, Tuple
+from typing import List, Tuple, Dict
 
 matplotlib.use("Agg")
+
+# Chart dimensions (figsize * dpi) for alignment with priority bar
+CHART_WIDTH_PX = int(4.5 * 100)
+CHART_HEIGHT_PX = int(6 * 100)
 
 
 def draw_plot(screen: pygame.Surface, x: list, y: list, x_label: str = 'Generation', y_label: str = 'Fitness') -> None:
@@ -54,7 +58,7 @@ def draw_two_plots(
     """
     Draw two stacked subplots (same x) on the Pygame screen.
     """
-    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(4.5, 8), dpi=100)
+    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(4.5, 6), dpi=100)
     ax1.plot(x, y1)
     ax1.set_ylabel(y_label1)
     ax1.set_xlabel(x_label)
@@ -268,4 +272,31 @@ def draw_shaded_paths_with_origin(screen: pygame.Surface, origin: Tuple[int, int
     t = 1.0
     interpolated_color = end_color
     pygame.draw.line(screen, interpolated_color, path[-1], origin, width)
+
+
+def draw_priority_bar(
+    screen: pygame.Surface,
+    path_cities: List[Tuple[float, float]],
+    priority_map: Dict[Tuple[float, float], int],
+    priority_to_color: Dict[int, Tuple[int, int, int]],
+    x: int,
+    y: int,
+    width: int,
+    bar_height: int,
+) -> None:
+    """
+    Draw the best route's cities side by side on a horizontal bar (same width as charts),
+    colored by priority. Origin is not in path_cities.
+    """
+    if not path_cities or width <= 0 or bar_height <= 0:
+        return
+    n = len(path_cities)
+    for i, coord in enumerate(path_cities):
+        priority = priority_map.get(coord)
+        if priority is None:
+            continue
+        rgb = priority_to_color.get(priority, (128, 128, 128))
+        left = int(x + (i * width) / n)
+        right = int(x + ((i + 1) * width) / n)
+        pygame.draw.rect(screen, rgb, (left, y, right - left, bar_height))
 

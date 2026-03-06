@@ -15,7 +15,18 @@ from genetic_algorithm import (
 )
 from deliveries import get_deliveries_from_csv
 from distance_matrix import DistanceMatrix
-from draw_functions import draw_plot, draw_two_plots, draw_cities, draw_cities_with_colors, draw_controls_info, draw_paths_with_origin, draw_shaded_paths_with_origin
+from draw_functions import (
+    draw_plot,
+    draw_two_plots,
+    draw_cities,
+    draw_cities_with_colors,
+    draw_controls_info,
+    draw_paths_with_origin,
+    draw_shaded_paths_with_origin,
+    draw_priority_bar,
+    CHART_WIDTH_PX,
+    CHART_HEIGHT_PX,
+)
 import sys
 import numpy as np
 import pygame
@@ -248,10 +259,21 @@ def draw_frame(show_second_best=True, paused=False):
         y_label2="Priority fitness",
     )
 
-    # draw_controls_info(screen, paused, show_second_best)
+    best_solution = population[0]
+    draw_priority_bar(
+        screen,
+        best_solution,
+        priority_map,
+        priority_to_color,
+        x=0,
+        y=CHART_HEIGHT_PX,
+        width=CHART_WIDTH_PX,
+        bar_height=24,
+    )
+
+    draw_controls_info(screen, paused, show_second_best, y_position=CHART_HEIGHT_PX + 32)
 
     # Map solutions to normalized coordinates for drawing
-    best_solution = population[0]
     best_solution_normalized = [cities_locations_normalized[cities_locations.index(city)] for city in best_solution]
     second_solution_normalized = [cities_locations_normalized[cities_locations.index(city)] for city in population[1]]
 
