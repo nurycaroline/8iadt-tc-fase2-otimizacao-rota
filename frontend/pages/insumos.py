@@ -7,6 +7,7 @@ import streamlit as st
 BACKEND_URL = os.environ.get("BACKEND_URL", "http://localhost:8000")
 
 
+@st.cache_data(show_spinner="Carregando insumos…")
 def get_insumos() -> list[dict]:
     resp = requests.get(f"{BACKEND_URL}/insumos", timeout=10)
     resp.raise_for_status()
@@ -51,6 +52,7 @@ with st.form("form_insumo", clear_on_submit=True):
                     "dias_para_entrega": dias_para_entrega,
                     "prioridade": prioridade,
                 })
+                get_insumos.clear()
                 st.success("Insumo cadastrado com sucesso!")
                 st.rerun()
             except requests.RequestException as e:
@@ -78,6 +80,7 @@ else:
     if st.button("Deletar", type="primary"):
         try:
             delete_insumo(options[selected])
+            get_insumos.clear()
             st.success("Insumo removido com sucesso!")
             st.rerun()
         except requests.RequestException as e:
