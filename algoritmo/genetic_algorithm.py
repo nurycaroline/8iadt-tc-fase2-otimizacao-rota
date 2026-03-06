@@ -3,7 +3,11 @@
 import random
 import math
 import copy 
-from typing import List, Tuple
+import csv
+from typing import List, Tuple, Literal, Optional
+from geopy.distance import geodesic
+
+from distance_matrix import DistanceMatrix
 
 default_problems = {
 5: [(733, 251), (706, 87), (546, 97), (562, 49), (576, 253)],
@@ -11,6 +15,25 @@ default_problems = {
 12:[(728, 67), (560, 160), (602, 312), (712, 148), (535, 340), (720, 354), (568, 300), (629, 260), (539, 46), (634, 343), (491, 135), (768, 161)],
 15:[(512, 317), (741, 72), (552, 50), (772, 346), (637, 12), (589, 131), (732, 165), (605, 15), (730, 38), (576, 216), (589, 381), (711, 387), (563, 228), (494, 22), (787, 288)]
 }
+
+def get_coordinates_from_csv(csv_path: str) -> List[Tuple[float, float]]:
+    """
+    Read coordinates from a CSV file and return them as a list of tuples.
+    
+    Parameters:
+    - csv_path (str): Path to the CSV file containing latitude and longitude columns.
+    
+    Returns:
+    List[Tuple[float, float]]: A list of coordinate tuples (latitude, longitude).
+    """
+    coordinates = []
+    with open(csv_path, 'r') as file:
+        csv_reader = csv.DictReader(file)
+        for row in csv_reader:
+            lat = float(row['latitude'])
+            lon = float(row['longitude'])
+            coordinates.append((lat, lon))
+    return coordinates
 
 def generate_random_population(cities_location: List[Tuple[float, float]], population_size: int) -> List[List[Tuple[float, float]]]:
     """
@@ -27,7 +50,7 @@ def generate_random_population(cities_location: List[Tuple[float, float]], popul
     return [random.sample(cities_location, len(cities_location)) for _ in range(population_size)]
 
 
-def calculate_distance(point1: Tuple[float, float], point2: Tuple[float, float]) -> float:
+def calculate_euclidean_distance(point1: Tuple[float, float], point2: Tuple[float, float]) -> float:
     """
     Calculate the Euclidean distance between two points.
 
@@ -41,21 +64,54 @@ def calculate_distance(point1: Tuple[float, float], point2: Tuple[float, float])
     return math.sqrt((point1[0] - point2[0]) ** 2 + (point1[1] - point2[1]) ** 2)
 
 
-def calculate_fitness(path: List[Tuple[float, float]]) -> float:
+def calculate_fitness(
+    path: List[Tuple[float, float]],
+    origin: Optional[Tuple[float, float]] = None,
+    distance_matrix: Optional[DistanceMatrix] = None,
+    coordinate_type: Literal["euclidean", "gps"] = "euclidean",
+) -> float:
     """
-    Calculate the fitness of a given path based on the total Euclidean distance.
+    Calculate the fitness of a given path based on the total distance.
+    If origin is provided, includes distance from origin to first stop and last stop back to origin.
 
     Parameters:
     - path (List[Tuple[float, float]]): A list of tuples representing the path,
       where each tuple contains the coordinates of a point.
+    - origin (Tuple[float, float], optional): The origin point to start and end the route.
+    - distance_matrix (DistanceMatrix, optional): Precomputed distance matrix. When provided, used for O(1) lookups.
+    - coordinate_type (Literal['euclidean', 'gps']): Type of coordinates when distance_matrix is None.
+      'euclidean' for pixel/cartesian coordinates, 'gps' for latitude/longitude.
 
     Returns:
-    float: The total Euclidean distance of the path.
+    float: The total distance of the path (pixels for euclidean, meters for gps).
     """
     distance = 0
     n = len(path)
-    for i in range(n):
-        distance += calculate_distance(path[i], path[(i + 1) % n])
+
+    if distance_matrix is not None:
+        if origin is not None:
+            distance += distance_matrix.get_distance(origin, path[0])
+            for i in range(n - 1):
+                distance += distance_matrix.get_distance(path[i], path[i + 1])
+            distance += distance_matrix.get_distance(path[n - 1], origin)
+        else:
+            for i in range(n):
+                distance += distance_matrix.get_distance(path[i], path[(i + 1) % n])
+        return distance
+
+    if coordinate_type == "gps":
+        distance_func = lambda p1, p2: geodesic(p1, p2).meters
+    else:
+        distance_func = calculate_euclidean_distance
+
+    if origin is not None:
+        distance += distance_func(origin, path[0])
+        for i in range(n - 1):
+            distance += distance_func(path[i], path[i + 1])
+        distance += distance_func(path[n - 1], origin)
+    else:
+        for i in range(n):
+            distance += distance_func(path[i], path[(i + 1) % n])
 
     return distance
 
