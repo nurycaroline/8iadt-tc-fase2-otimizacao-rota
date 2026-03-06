@@ -9,13 +9,13 @@ BACKEND_URL = os.environ.get("BACKEND_URL", "http://localhost:8000")
 
 @st.cache_data(show_spinner="Carregando insumos…")
 def get_insumos() -> list[dict]:
-    resp = requests.get(f"{BACKEND_URL}/insumos", timeout=10)
+    resp = requests.get(f"{BACKEND_URL}/insumos/", timeout=10)
     resp.raise_for_status()
     return resp.json()
 
 
 def create_insumo(data: dict) -> dict:
-    resp = requests.post(f"{BACKEND_URL}/insumos", json=data, timeout=10)
+    resp = requests.post(f"{BACKEND_URL}/insumos/", json=data, timeout=10)
     resp.raise_for_status()
     return resp.json()
 
