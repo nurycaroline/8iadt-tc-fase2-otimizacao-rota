@@ -14,7 +14,7 @@ Monorepo com 3 módulos:
 
 ## Code Style
 
-- Python 3.12+
+- Python 3.14+
 - Type hints em todas as funções
 - Docstrings em português
 - Nomes de variáveis e funções em inglês
