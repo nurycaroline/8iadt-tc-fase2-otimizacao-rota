@@ -294,9 +294,8 @@ def draw_frame(show_second_best=True, paused=False):
 running = True
 paused = False
 show_second_best = True
+should_redraw = True
 while running:
-    should_redraw = False
-    
     for event in pygame.event.get():
         if event.type == pygame.QUIT:
             running = False
@@ -319,6 +318,7 @@ while running:
         draw_frame(show_second_best, paused)
 
     clock.tick(FPS)
+    should_redraw = False
 
 
 # TODO: save the best individual in a file if it is better than the one saved.
