@@ -10,7 +10,7 @@ st.info("Implementação futura — visualização do algoritmo genético")
 
 @st.cache_data
 def fetch_insumos():
-    resp = requests.get(f"{BACKEND_URL}/insumos", timeout=10)
+    resp = requests.get(f"{BACKEND_URL}/insumos/", timeout=10)
     resp.raise_for_status()
     return resp.json()
 
