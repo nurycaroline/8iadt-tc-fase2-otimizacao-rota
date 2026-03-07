@@ -8,7 +8,7 @@ import itertools
 import os
 from genetic_algorithm import mutate, order_crossover, generate_random_population, calculate_fitness, sort_population, \
     get_coordinates_from_csv, generate_nearest_neighbour_route, generate_convex_hull_population, \
-    generate_hybrid_population
+    generate_hybrid_population, roulette_selection, tournament_selection, rank_selection
 from draw_functions import draw_paths, draw_plot, draw_cities, draw_shaded_paths, draw_controls_info
 import sys
 import numpy as np
@@ -163,11 +163,23 @@ def process_generation():
         # parent1, parent2 = random.choices(population[:10], k=2)
 
         # solution based on fitness probability
-        probability = 1 / np.array(population_fitness)
-        parent1, parent2 = random.choices(population, weights=probability, k=2)
+        # probability = 1 / np.array(population_fitness)
+        # parent1, parent2 = random.choices(population, weights=probability, k=2)
+
+        # solution based on roulette selection
+        # parent1 = roulette_selection(population, population_fitness)
+        # parent2 = roulette_selection(population, population_fitness)
+
+
+        # solution based on tournament selection
+        # parent1 = tournament_selection(population, population_fitness, 5)
+        # parent2 = tournament_selection(population, population_fitness, 5)
+
+        # solution based on rank selection
+        parent1, parent2 = rank_selection(population, population_fitness)
 
         # child1 = order_crossover(parent1, parent2)
-        child1 = order_crossover(parent1, parent1)
+        child1 = order_crossover(parent1, parent2)
 
         child1 = mutate(child1, MUTATION_PROBABILITY)
 
@@ -241,7 +253,7 @@ current_config = {
 }
 
 # Chamando o método para salvar os resultados desta execução
-save_experiment_results(current_config, best_fitness_values, population[0], execution_time, "inicialization_with_convex_hull_3n")
+save_experiment_results(current_config, best_fitness_values, population[0], execution_time, "tournament_selection_5k")
 
 
 # TODO: save the best individual in a file if it is better than the one saved.

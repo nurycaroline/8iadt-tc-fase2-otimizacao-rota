@@ -310,6 +310,79 @@ def calculate_fitness(
 
     return distance
 
+def roulette_selection(population, fitnesses):
+    """
+    Seleção por roleta (fitness proporcional).
+    Quanto menor a distância, maior a chance.
+    """
+
+    fitness_array = np.array(fitnesses, dtype=float)
+
+    # Evita divisão por zero
+    fitness_array[fitness_array == 0] = 1e-10
+
+    # Inverte porque menor distância = melhor
+    weights = 1.0 / fitness_array
+
+    # Normaliza probabilidades
+    probabilities = weights / weights.sum()
+
+    # Escolhe um indivíduo
+    index = np.random.choice(len(population), p=probabilities)
+
+    return population[index]
+
+def tournament_selection(population, fitnesses, k):
+    """
+    Seleção por torneio.
+    k = número de indivíduos competindo
+    """
+
+    # Sorteia k indivíduos únicos
+    selected_indices = random.sample(range(len(population)), k)
+
+    # Encontra o melhor (menor fitness = melhor rota)
+    best_index = selected_indices[0]
+    best_fitness = fitnesses[best_index]
+
+    for idx in selected_indices[1:]:
+        if fitnesses[idx] < best_fitness:
+            best_index = idx
+            best_fitness = fitnesses[idx]
+
+    return population[best_index]
+
+
+def rank_selection(
+        population: List[List[Tuple[float, float]]],
+        fitness_values: List[float]
+) -> Tuple[List[Tuple[float, float]], List[Tuple[float, float]]]:
+    """
+    Seleção por Ranking.
+
+    Em vez de usar diretamente o fitness, os indivíduos são ranqueados.
+    O melhor recebe maior probabilidade de seleção.
+    Isso evita problemas quando os valores de fitness são muito próximos.
+    """
+
+    # Junta população + fitness
+    individuals = list(zip(population, fitness_values))
+
+    # Ordena por fitness (menor é melhor no TSP)
+    individuals.sort(key=lambda x: x[1])
+
+    # Separa apenas a população ordenada
+    sorted_population = [ind for ind, fit in individuals]
+
+    # Gera pesos baseados na posição no ranking
+    # Melhor recebe peso maior
+    n = len(sorted_population)
+    weights = list(range(n, 0, -1))  # Ex: [n, n-1, ..., 1]
+
+    # Seleciona dois pais proporcionalmente ao ranking
+    parent1, parent2 = random.choices(sorted_population, weights=weights, k=2)
+
+    return parent1, parent2
 
 def order_crossover(parent1: List[Tuple[float, float]], parent2: List[Tuple[float, float]]) -> List[
     Tuple[float, float]]:
