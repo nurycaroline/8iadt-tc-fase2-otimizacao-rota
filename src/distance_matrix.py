@@ -1,6 +1,6 @@
 import math
 import numpy as np
-from typing import List, Tuple, Literal
+from typing import List, Tuple, Literal, Optional
 from geopy.distance import geodesic
 
 
@@ -12,12 +12,13 @@ class DistanceMatrix:
     """
     Precomputed distance matrix for a set of cities. Supports GPS (geodesic) and
     Euclidean distance. All pairwise distances are computed once at initialization.
+    Optionally includes an origin point.
     """
 
     def __init__(
         self,
         cities: List[Tuple[float, float]],
-        coordinate_type: Literal["euclidean", "gps"] = "gps",
+        coordinate_type: Literal["euclidean", "gps"] = "gps"
     ):
         self.cities = list(cities)
         self.coordinate_type = coordinate_type

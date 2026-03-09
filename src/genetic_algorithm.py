@@ -1,44 +1,47 @@
-import random
-import math
 import copy
 import csv
-from typing import List, Tuple, Literal, Optional
-from geopy.distance import geodesic
+from typing import List, Tuple,  Dict
 import random
 import numpy as np
 from scipy.spatial import ConvexHull
 
-from distance_matrix import DistanceMatrix
-
-default_problems = {
-    5: [(733, 251), (706, 87), (546, 97), (562, 49), (576, 253)],
-    10: [(470, 169), (602, 202), (754, 239), (476, 233), (468, 301), (522, 29), (597, 171), (487, 325), (746, 232),
-         (558, 136)],
-    12: [(728, 67), (560, 160), (602, 312), (712, 148), (535, 340), (720, 354), (568, 300), (629, 260), (539, 46),
-         (634, 343), (491, 135), (768, 161)],
-    15: [(512, 317), (741, 72), (552, 50), (772, 346), (637, 12), (589, 131), (732, 165), (605, 15), (730, 38),
-         (576, 216), (589, 381), (711, 387), (563, 228), (494, 22), (787, 288)]
-}
-
-
-def get_coordinates_from_csv(csv_path: str) -> List[Tuple[float, float]]:
+def get_csv_data(csv_path: str) -> List[Dict[str, str]]:
     """
-    Read coordinates from a CSV file and return them as a list of tuples.
+    Read coordinates from a CSV file and return them as a list of dictionaries.
 
     Parameters:
     - csv_path (str): Path to the CSV file containing latitude and longitude columns.
 
     Returns:
-    List[Tuple[float, float]]: A list of coordinate tuples (latitude, longitude).
+    List[Dict[str, str]]: A list of dictionaries, each representing a row with column names as keys.
     """
-    coordinates = []
     with open(csv_path, 'r') as file:
         csv_reader = csv.DictReader(file)
-        for row in csv_reader:
-            lat = float(row['latitude'])
-            lon = float(row['longitude'])
-            coordinates.append((lat, lon))
-    return coordinates
+        return list(csv_reader)
+
+
+def get_sub_routes(individual, origin):
+    """
+    Fatia a rota baseada nos pontos de quebra.
+    individual['rota'] já contém a lista de DICIONÁRIOS das entregas.
+    """
+    rota = individual["rota"]
+    q = sorted(individual["quebras"])
+    indices = [0] + q + [len(rota)]
+
+    sub_routes = []
+    for i in range(len(indices) - 1):
+        # Fatia a lista de dicionários
+        fatia = rota[indices[i]:indices[i + 1]]
+
+        if fatia:
+            # Monta a rota do veículo com a origem (dict) nas pontas
+            sub_routes.append([origin] + fatia + [origin])
+        else:
+            # Veículo ocioso
+            sub_routes.append([origin, origin])
+
+    return sub_routes
 
 
 def generate_random_population(cities_location: List[Tuple[float, float]], population_size: int) -> List[
@@ -57,7 +60,7 @@ def generate_random_population(cities_location: List[Tuple[float, float]], popul
     return [random.sample(cities_location, len(cities_location)) for _ in range(population_size)]
 
 
-def generate_nearest_neighbour_route(cities, distance_matrix, population_size)-> List[
+def generate_nearest_neighbour_route(cities, distance_matrix, population_size) -> List[
     List[Tuple[float, float]]]:
     """
     Generate a population of routes using the nearest neighbour heuristic.
@@ -117,7 +120,8 @@ def generate_nearest_neighbour_route(cities, distance_matrix, population_size)->
 
     return population
 
-def generate_convex_hull_population(cities, distance_matrix, population_size)-> List[
+
+def generate_convex_hull_population(cities, distance_matrix, population_size) -> List[
     List[Tuple[float, float]]]:
     """
     Gera uma população inicial para o algoritmo genético usando
@@ -131,7 +135,7 @@ def generate_convex_hull_population(cities, distance_matrix, population_size)-> 
         to generate.
     Returns:
         List[List[Tuple[float, float]]]: A list of routes, where each route is
-        represented as a list of city locations, generated using the nearest neighbour heuristic.
+        represented as a list of city locations, generated usando a heurística de inserção do Convex Hull.
 
     Estratégia:
     1. Calcula o Convex Hull das cidades (cidades externas).
@@ -179,9 +183,9 @@ def generate_convex_hull_population(cities, distance_matrix, population_size)-> 
                 b = route_indices[(i + 1) % len(route_indices)]
 
                 increase = (
-                    distance_matrix.get_distance(cities[a], cities[city_idx])
-                    + distance_matrix.get_distance(cities[city_idx], cities[b])
-                    - distance_matrix.get_distance(cities[a], cities[b])
+                        distance_matrix.get_distance(cities[a], cities[city_idx])
+                        + distance_matrix.get_distance(cities[city_idx], cities[b])
+                        - distance_matrix.get_distance(cities[a], cities[b])
                 )
 
                 # verificar se essa é a melhor posição
@@ -197,7 +201,8 @@ def generate_convex_hull_population(cities, distance_matrix, population_size)-> 
 
     return population
 
-def generate_hybrid_population(cities, distance_matrix, population_size)-> List[
+
+def generate_hybrid_population(cities, distance_matrix, population_size) -> List[
     List[Tuple[float, float]]]:
     """
     Gera uma população inicial híbrida usando três estratégias:
@@ -209,7 +214,6 @@ def generate_hybrid_population(cities, distance_matrix, population_size)-> List[
     Cada metodo já existente é chamado separadamente e as populações
     são combinadas em uma única população final.
     """
-
 
     # calcular quantidade de indivíduos por estratégia
     n_random = int(population_size * 0.4)
@@ -229,7 +233,6 @@ def generate_hybrid_population(cities, distance_matrix, population_size)-> List[
         n_nearest
     )
 
-
     # gerar indivíduos usando convex hull
     hull_population = generate_convex_hull_population(
         cities,
@@ -237,78 +240,69 @@ def generate_hybrid_population(cities, distance_matrix, population_size)-> List[
         n_hull
     )
 
-
     # combinar todas as populações
     return (
-        random_population +
-        nearest_population +
-        hull_population
+            random_population +
+            nearest_population +
+            hull_population
     )
 
-def calculate_euclidean_distance(point1: Tuple[float, float], point2: Tuple[float, float]) -> float:
-    """
-    Calculate the Euclidean distance between two points.
 
-    Parameters:
-    - point1 (Tuple[float, float]): The coordinates of the first point.
-    - point2 (Tuple[float, float]): The coordinates of the second point.
+def fitness(individual, distance_matrix, vehicles, deliveries, origem_dict):
+    sub_routes = get_sub_routes(individual, origem_dict)
+    total_score = 0
+    contagem_entregas = []
 
-    Returns:
-    float: The Euclidean distance between the two points.
-    """
-    return math.sqrt((point1[0] - point2[0]) ** 2 + (point1[1] - point2[1]) ** 2)
+    media_ideal = len(deliveries) / len(vehicles)
 
+    for v_idx, route in enumerate(sub_routes):
+        if len(route) <= 2:
+            total_score += 15000  # Penalidade de ociosidade (ajustada)
+            contagem_entregas.append(0)
+            continue
 
-def calculate_fitness(
-        path: List[Tuple[float, float]],
-        origin: Optional[Tuple[float, float]] = None,
-        distance_matrix: Optional[DistanceMatrix] = None,
-        coordinate_type: Literal["euclidean", "gps"] = "euclidean",
-) -> float:
-    """
-    Calculate the fitness of a given path based on the total distance.
-    If origin is provided, includes distance from origin to first stop and last stop back to origin.
+        v_info = vehicles[v_idx]
+        dist_veiculo = 0
+        prio_penalty = 0
 
-    Parameters:
-    - path (List[Tuple[float, float]]): A list of tuples representing the path,
-      where each tuple contains the coordinates of a point.
-    - origin (Tuple[float, float], optional): The origin point to start and end the route.
-    - distance_matrix (DistanceMatrix, optional): Precomputed distance matrix. When provided, used for O(1) lookups.
-    - coordinate_type (Literal['euclidean', 'gps']): Type of coordinates when distance_matrix is None.
-      'euclidean' for pixel/cartesian coordinates, 'gps' for latitude/longitude.
+        entregas_reais = route[1:-1]
+        n_entregas = len(entregas_reais)
+        contagem_entregas.append(n_entregas)
 
-    Returns:
-    float: The total distance of the path (pixels for euclidean, meters for gps).
-    """
-    distance = 0
-    n = len(path)
+        # 1. PRIORIDADE (Peso Posicional Quadrático)
+        # Se Prio 4 estiver na posição 10, a multa é 4 * 100 * 50 = 20.000
+        for i, entrega in enumerate(entregas_reais):
+            posicao = i + 1
+            prio_penalty += (entrega['priority'] ** 2) * (posicao ** 2) * 50
 
-    if distance_matrix is not None:
-        if origin is not None:
-            distance += distance_matrix.get_distance(origin, path[0])
-            for i in range(n - 1):
-                distance += distance_matrix.get_distance(path[i], path[i + 1])
-            distance += distance_matrix.get_distance(path[n - 1], origin)
-        else:
-            for i in range(n):
-                distance += distance_matrix.get_distance(path[i], path[(i + 1) % n])
-        return distance
+        # 2. CAPACIDADE (O Segredo: Penalidade Quadrática)
+        peso_veiculo = sum(d['peso'] for d in route)
+        vol_veiculo = sum(d['volume'] for d in route)
+        cap_penalty = 0
 
-    if coordinate_type == "gps":
-        distance_func = lambda p1, p2: geodesic(p1, p2).meters
-    else:
-        distance_func = calculate_euclidean_distance
+        if peso_veiculo > v_info['capacidade_kg']:
+            # Eleva ao quadrado para que grandes sobrecargas sejam fatais
+            excesso = peso_veiculo - v_info['capacidade_kg']
+            cap_penalty += (excesso ** 2) * 500
 
-    if origin is not None:
-        distance += distance_func(origin, path[0])
-        for i in range(n - 1):
-            distance += distance_func(path[i], path[i + 1])
-        distance += distance_func(path[n - 1], origin)
-    else:
-        for i in range(n):
-            distance += distance_func(path[i], path[(i + 1) % n])
+        if vol_veiculo > v_info['capacidade_vol']:
+            excesso_vol = vol_veiculo - v_info['capacidade_vol']
+            cap_penalty += (excesso_vol ** 2) * 5000
 
-    return distance
+        # 3. DISTÂNCIA
+        for i in range(len(route) - 1):
+            p1 = (route[i]['lat'], route[i]['lon'])
+            p2 = (route[i + 1]['lat'], route[i + 1]['lon'])
+            dist_veiculo += distance_matrix.get_distance(p1, p2)
+
+        total_score += dist_veiculo + prio_penalty + cap_penalty
+
+    # 4. BALANCEAMENTO RIGOROSO (Evita o vício do último veículo)
+    for c in contagem_entregas:
+        # Penaliza o desvio da média de forma agressiva
+        total_score += (abs(c - media_ideal) ** 2) * 1000
+
+    return total_score
 
 def roulette_selection(population, fitnesses):
     """
@@ -332,25 +326,31 @@ def roulette_selection(population, fitnesses):
 
     return population[index]
 
-def tournament_selection(population, fitnesses, k):
-    """
-    Seleção por torneio.
-    k = número de indivíduos competindo
-    """
 
-    # Sorteia k indivíduos únicos
-    selected_indices = random.sample(range(len(population)), k)
+# def tournament_selection(population, fitnesses, k):
+#     """
+#     Seleção por torneio.
+#     k = número de indivíduos competindo
+#     """
+#
+#     # Sorteia k indivíduos únicos
+#     selected_indices = random.sample(range(len(population)), k)
+#
+#     # Encontra o melhor (menor fitness = melhor rota)
+#     best_index = selected_indices[0]
+#     best_fitness = fitnesses[best_index]
+#
+#     for idx in selected_indices[1:]:
+#         if fitnesses[idx] < best_fitness:
+#             best_index = idx
+#             best_fitness = fitnesses[idx]
+#
+#     return population[best_index]
 
-    # Encontra o melhor (menor fitness = melhor rota)
-    best_index = selected_indices[0]
-    best_fitness = fitnesses[best_index]
-
-    for idx in selected_indices[1:]:
-        if fitnesses[idx] < best_fitness:
-            best_index = idx
-            best_fitness = fitnesses[idx]
-
-    return population[best_index]
+def tournament_selection(population, fitnesses, k=3):
+    selected = random.sample(range(len(population)), k)
+    best = min(selected, key=lambda i: fitnesses[i])
+    return copy.deepcopy(population[best])
 
 
 def rank_selection(
@@ -384,6 +384,7 @@ def rank_selection(
 
     return parent1, parent2
 
+
 def order_crossover(parent1: List[Tuple[float, float]], parent2: List[Tuple[float, float]]) -> List[
     Tuple[float, float]]:
     """
@@ -397,6 +398,9 @@ def order_crossover(parent1: List[Tuple[float, float]], parent2: List[Tuple[floa
     List[Tuple[float, float]]: The child sequence resulting from the order crossover.
     """
     length = len(parent1)
+
+    if length < 2:
+        return parent1.copy()
 
     # Choose two random indices for the crossover
     start_index = random.randint(0, length - 1)
@@ -415,31 +419,13 @@ def order_crossover(parent1: List[Tuple[float, float]], parent2: List[Tuple[floa
     return child
 
 
-### demonstration: crossover test code
-# Example usage:
-# parent1 = [(1, 1), (2, 2), (3, 3), (4,4), (5,5), (6, 6)]
-# parent2 = [(6, 6), (5, 5), (4, 4), (3, 3),  (2, 2), (1, 1)]
+def crossover_multi(parent1, parent2):
+    # Crossover na Rota (Order Crossover - OX)
+    child_rota = order_crossover(parent1["rota"], parent2["rota"])
 
-# # parent1 = [1, 2, 3, 4, 5, 6]
-# # parent2 = [6, 5, 4, 3, 2, 1]
+    child_quebras = order_crossover(parent1["quebras"], parent2["quebras"])
 
-
-# child = order_crossover(parent1, parent2)
-# print("Parent 1:", [0, 1, 2, 3, 4, 5, 6, 7, 8])
-# print("Parent 1:", parent1)
-# print("Parent 2:", parent2)
-# print("Child   :", child)
-
-
-# # Example usage:
-# population = generate_random_population(5, 10)
-
-# print(calculate_fitness(population[0]))
-
-
-# population = [(random.randint(0, 100), random.randint(0, 100))
-#           for _ in range(3)]
-
+    return {"rota": child_rota, "quebras": sorted(child_quebras)}
 
 # TODO: implement a mutation_intensity and invert pieces of code instead of just swamping two.
 def mutate(solution: List[Tuple[float, float]], mutation_probability: float) -> List[Tuple[float, float]]:
@@ -471,14 +457,39 @@ def mutate(solution: List[Tuple[float, float]], mutation_probability: float) -> 
     return mutated_solution
 
 
-### Demonstration: mutation test code
-# # Example usage:
-# original_solution = [(1, 1), (2, 2), (3, 3), (4, 4)]
-# mutation_probability = 1
+def mutate_multi(individual, mutation_prob, n_deliveries):
+    # Trabalhamos com cópias para evitar efeitos colaterais indesejados
+    # 1. MUTAÇÃO NA ROTA (Inversão de Segmento - Muito mais poderosa que o Swap)
+    if random.random() < mutation_prob:
+        r = copy.deepcopy(individual["rota"])
+        # Seleciona dois pontos quaisquer da rota de 60 cidades
+        idx1, idx2 = sorted(random.sample(range(len(r)), 2))
+        # Inverte o trecho entre os índices (muda a sequência logicamente)
+        r[idx1:idx2] = reversed(r[idx1:idx2])
 
-# mutated_solution = mutate(original_solution, mutation_probability)
-# print("Original Solution:", original_solution)
-# print("Mutated Solution:", mutated_solution)
+    # 2. MUTAÇÃO NAS QUEBRAS (Equilíbrio de Carga entre veículos)
+    if random.random() < mutation_prob:
+        q_idx = random.randint(0, len(individual["quebras"]) - 1)
+
+        # Híbrido: 70% de ajuste fino (creep) e 30% de grande salto (jump)
+        # O salto é o que vai tirar a sobrecarga do último veículo de uma vez só!
+        if random.random() < mutation_prob:
+            # Ajuste fino: move a fronteira levemente
+            change = random.choice([-2, -1, 1, 2])
+            new_val = individual["quebras"][q_idx] + change
+        else:
+            # Salto dinâmico: redefine o ponto de corte em qualquer lugar da rota
+            new_val = random.randint(1, n_deliveries - 1)
+
+        # Validação de integridade:
+        # 1. Deve estar dentro do range das 60 cidades
+        # 2. Não pode ser um valor que já existe (evita veículos vazios indesejados)
+        if 1 <= new_val < n_deliveries and new_val not in individual["quebras"]:
+            individual["quebras"][q_idx] = new_val
+            # OBRIGATÓRIO: Ordenar para que o fatiamento (slicing) funcione no fitness
+            individual["quebras"].sort()
+
+    return individual
 
 
 def sort_population(population: List[List[Tuple[float, float]]], fitness: List[float]) -> Tuple[
@@ -503,51 +514,3 @@ def sort_population(population: List[List[Tuple[float, float]]], fitness: List[f
     sorted_population, sorted_fitness = zip(*sorted_combined_lists)
 
     return sorted_population, sorted_fitness
-
-
-if __name__ == '__main__':
-    N_CITIES = 10
-
-    POPULATION_SIZE = 100
-    N_GENERATIONS = 100
-    MUTATION_PROBABILITY = 0.3
-    cities_locations = [(random.randint(0, 100), random.randint(0, 100))
-                        for _ in range(N_CITIES)]
-
-    # CREATE INITIAL POPULATION
-    population = generate_random_population(cities_locations, POPULATION_SIZE)
-
-    # Lists to store best fitness and generation for plotting
-    best_fitness_values = []
-    best_solutions = []
-
-    for generation in range(N_GENERATIONS):
-
-        population_fitness = [calculate_fitness(individual) for individual in population]
-
-        population, population_fitness = sort_population(population, population_fitness)
-
-        best_fitness = calculate_fitness(population[0])
-        best_solution = population[0]
-
-        best_fitness_values.append(best_fitness)
-        best_solutions.append(best_solution)
-
-        print(f"Generation {generation}: Best fitness = {best_fitness}")
-
-        new_population = [population[0]]  # Keep the best individual: ELITISM
-
-        while len(new_population) < POPULATION_SIZE:
-            # SELECTION
-            parent1, parent2 = random.choices(population[:10], k=2)  # Select parents from the top 10 individuals
-
-            # CROSSOVER
-            child1 = order_crossover(parent1, parent2)
-
-            ## MUTATION
-            child1 = mutate(child1, MUTATION_PROBABILITY)
-
-            new_population.append(child1)
-
-        print('generation: ', generation)
-        population = new_population

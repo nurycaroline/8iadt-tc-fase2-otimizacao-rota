@@ -12,3 +12,4 @@ python-dateutil==2.9.0.post0
 six==1.17.0
 geopy==2.4.1
 scipy==1.15.3
+folium==0.20.0
