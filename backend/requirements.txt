@@ -3,3 +3,6 @@ uvicorn[standard]
 sqlalchemy
 aiosqlite
 greenlet
+google-generativeai
+numpy
+matplotlib
