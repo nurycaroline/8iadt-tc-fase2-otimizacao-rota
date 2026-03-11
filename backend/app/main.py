@@ -4,7 +4,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.database import engine, Base, async_session
-from app.routes import router
+from app.routes.supplies import router as supplies_router 
+from app.routes.chat import router as chat_router
 from app.seed import seed_insumos
 
 
@@ -31,4 +32,5 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.include_router(router)
+app.include_router(supplies_router)
+app.include_router(chat_router)

@@ -2,7 +2,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Insumo
-from app.schemas import InsumoCreate
+from app.schemas.supplies import InsumoCreate
 
 
 async def get_insumos(db: AsyncSession) -> list[Insumo]:

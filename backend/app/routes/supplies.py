@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.schemas import InsumoCreate, InsumoResponse
+from app.schemas.supplies import InsumoCreate, InsumoResponse
 from app import crud
 
 router = APIRouter(prefix="/insumos", tags=["insumos"])
