@@ -9,9 +9,13 @@ import matplotlib.pyplot as plt
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 import matplotlib
 import pygame
-from typing import List, Tuple
+from typing import List, Tuple, Dict
 
 matplotlib.use("Agg")
+
+# Chart dimensions (figsize * dpi) for alignment with priority bar
+CHART_WIDTH_PX = int(4.5 * 100)
+CHART_HEIGHT_PX = int(6 * 100)
 
 
 def draw_plot(screen: pygame.Surface, x: list, y: list, x_label: str = 'Generation', y_label: str = 'Fitness') -> None:
@@ -39,7 +43,39 @@ def draw_plot(screen: pygame.Surface, x: list, y: list, x_label: str = 'Generati
     size = canvas.get_width_height()
     surf = pygame.image.fromstring(raw_data, size, "ARGB")
     screen.blit(surf, (0, 0))
-    
+
+
+def draw_two_plots(
+    screen: pygame.Surface,
+    x: list,
+    y1: list,
+    y2: list,
+    x_label: str = "Generation",
+    y_label1: str = "Distance (km)",
+    y_label2: str = "Priority fitness",
+) -> None:
+    """
+    Draw two stacked subplots (same x) on the Pygame screen.
+    """
+    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(4.5, 6), dpi=100)
+    ax1.plot(x, y1)
+    ax1.set_ylabel(y_label1)
+    ax1.set_xlabel(x_label)
+    ax2.plot(x, y2)
+    ax2.set_ylabel(y_label2)
+    ax2.set_xlabel(x_label)
+    plt.tight_layout()
+
+    canvas = FigureCanvasAgg(fig)
+    canvas.draw()
+    renderer = canvas.get_renderer()
+    raw_data = renderer.tostring_argb()
+    size = canvas.get_width_height()
+    surf = pygame.image.fromstring(raw_data, size, "ARGB")
+    screen.blit(surf, (0, 0))
+    plt.close(fig)
+
+
 def draw_cities(screen: pygame.Surface, cities_locations: List[Tuple[int, int]], rgb_color: Tuple[int, int, int], node_radius: int) -> None:
     """
     Draws circles representing cities on the given Pygame screen.
@@ -54,6 +90,25 @@ def draw_cities(screen: pygame.Surface, cities_locations: List[Tuple[int, int]],
     None
     """
     for city_location in cities_locations:
+        pygame.draw.circle(screen, rgb_color, city_location, node_radius)
+
+
+def draw_cities_with_colors(
+    screen: pygame.Surface,
+    cities_locations: List[Tuple[int, int]],
+    colors: List[Tuple[int, int, int]],
+    node_radius: int,
+) -> None:
+    """
+    Draws circles representing cities, each with its own color (e.g. by priority).
+
+    Parameters:
+    - screen: The Pygame surface on which to draw the cities.
+    - cities_locations: List of (x, y) coordinates of cities.
+    - colors: List of (R, G, B) per city, same length as cities_locations.
+    - node_radius: Radius of the city circles.
+    """
+    for city_location, rgb_color in zip(cities_locations, colors):
         pygame.draw.circle(screen, rgb_color, city_location, node_radius)
 
 
@@ -216,4 +271,31 @@ def draw_shaded_paths_with_origin(screen: pygame.Surface, origin: Tuple[int, int
     t = 1.0
     interpolated_color = end_color
     pygame.draw.line(screen, interpolated_color, path[-1], origin, width)
+
+
+def draw_priority_bar(
+    screen: pygame.Surface,
+    path_cities: List[Tuple[float, float]],
+    priority_map: Dict[Tuple[float, float], int],
+    priority_to_color: Dict[int, Tuple[int, int, int]],
+    x: int,
+    y: int,
+    width: int,
+    bar_height: int,
+) -> None:
+    """
+    Draw the best route's cities side by side on a horizontal bar (same width as charts),
+    colored by priority. Origin is not in path_cities.
+    """
+    if not path_cities or width <= 0 or bar_height <= 0:
+        return
+    n = len(path_cities)
+    for i, coord in enumerate(path_cities):
+        priority = priority_map.get(coord)
+        if priority is None:
+            continue
+        rgb = priority_to_color.get(priority, (128, 128, 128))
+        left = int(x + (i * width) / n)
+        right = int(x + ((i + 1) * width) / n)
+        pygame.draw.rect(screen, rgb, (left, y, right - left, bar_height))
 

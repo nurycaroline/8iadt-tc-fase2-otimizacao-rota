@@ -1,17 +1,23 @@
 import random
-import math
-import copy
 import csv
-from typing import List, Tuple, Literal, Optional
-from geopy.distance import geodesic
+from typing import Dict, List, Tuple
 
 from app.ga.distance_matrix import DistanceMatrix
+from app.ga.operators.crossover import order_crossover
+from app.ga.operators.mutation import mutate
+from app.ga.operators.selection import select_random_top_parents, select_roulette_parents
+from app.ga.fitness import (
+    calculate_distance,
+    calculate_fitness,
+    calculate_normalized_priority_fitness,
+)
+from app.ga.population import generate_random_population
 
 default_problems = {
-5: [(733, 251), (706, 87), (546, 97), (562, 49), (576, 253)],
-10:[(470, 169), (602, 202), (754, 239), (476, 233), (468, 301), (522, 29), (597, 171), (487, 325), (746, 232), (558, 136)],
-12:[(728, 67), (560, 160), (602, 312), (712, 148), (535, 340), (720, 354), (568, 300), (629, 260), (539, 46), (634, 343), (491, 135), (768, 161)],
-15:[(512, 317), (741, 72), (552, 50), (772, 346), (637, 12), (589, 131), (732, 165), (605, 15), (730, 38), (576, 216), (589, 381), (711, 387), (563, 228), (494, 22), (787, 288)]
+    5: [(733, 251), (706, 87), (546, 97), (562, 49), (576, 253)],
+    10:[(470, 169), (602, 202), (754, 239), (476, 233), (468, 301), (522, 29), (597, 171), (487, 325), (746, 232), (558, 136)],
+    12:[(728, 67), (560, 160), (602, 312), (712, 148), (535, 340), (720, 354), (568, 300), (629, 260), (539, 46), (634, 343), (491, 135), (768, 161)],
+    15:[(512, 317), (741, 72), (552, 50), (772, 346), (637, 12), (589, 131), (732, 165), (605, 15), (730, 38), (576, 216), (589, 381), (711, 387), (563, 228), (494, 22), (787, 288)]
 }
 
 def get_coordinates_from_csv(csv_path: str) -> List[Tuple[float, float]]:
@@ -33,115 +39,89 @@ def get_coordinates_from_csv(csv_path: str) -> List[Tuple[float, float]]:
             coordinates.append((lat, lon))
     return coordinates
 
-def generate_random_population(cities_location: List[Tuple[float, float]], population_size: int) -> List[List[Tuple[float, float]]]:
+def process_generation(
+    population: List[List[Tuple[float, float]]],
+    origin_city: Tuple[float, float],
+    distance_matrix: DistanceMatrix,
+    priority_map: Dict[Tuple[float, float], int],
+    min_priority_fitness: float,
+    max_priority_fitness: float,
+    distance_weight: float,
+    priority_weight: float,
+    mutation_probability: float,
+    population_size: int,
+    best_fitness_values: List[float],
+    best_distance_values: List[float],
+    best_priority_fitness_values: List[float],
+) -> Tuple[
+    List[List[Tuple[float, float]]],
+    List[float],
+    List[float],
+    List[float],
+]:
     """
-    Generate a random population of routes for a given set of cities.
+    Run one GA generation step and update population and tracking metrics.
 
-    Parameters:
-    - cities_location (List[Tuple[float, float]]): A list of tuples representing the locations of cities,
-      where each tuple contains the latitude and longitude.
-    - population_size (int): The size of the population, i.e., the number of routes to generate.
-
-    Returns:
-    List[List[Tuple[float, float]]]: A list of routes, where each route is represented as a list of city locations.
+    This is a pure function with respect to inputs/outputs: it does not
+    depend on module-level globals and returns updated population and metric
+    histories instead of mutating global state.
     """
-    return [random.sample(cities_location, len(cities_location)) for _ in range(population_size)]
+    # Calculate raw distances once for all individuals
+    distances = [
+        calculate_distance(individual, origin_city, distance_matrix=distance_matrix)
+        for individual in population
+    ]
+    min_dist, max_dist = min(distances), max(distances)
 
+    # Combined fitness using pre-calculated distances
+    population_fitness = [
+        calculate_fitness(
+            distance=dist,
+            path_priorities=[priority_map[coord] for coord in individual],
+            distance_weight=distance_weight,
+            priority_weight=priority_weight,
+            min_distance=min_dist,
+            max_distance=max_dist,
+            min_priority_fitness=min_priority_fitness,
+            max_priority_fitness=max_priority_fitness,
+        )
+        for dist, individual in zip(distances, population)
+    ]
 
-def calculate_euclidean_distance(point1: Tuple[float, float], point2: Tuple[float, float]) -> float:
-    """
-    Calculate the Euclidean distance between two points.
+    population, population_fitness = sort_population(population, population_fitness)
 
-    Parameters:
-    - point1 (Tuple[float, float]): The coordinates of the first point.
-    - point2 (Tuple[float, float]): The coordinates of the second point.
+    best_fitness = population_fitness[0]
+    best_individual = population[0]
 
-    Returns:
-    float: The Euclidean distance between the two points.
-    """
-    return math.sqrt((point1[0] - point2[0]) ** 2 + (point1[1] - point2[1]) ** 2)
+    best_fitness_values = [*best_fitness_values, best_fitness]
+    best_distance_values = [
+        *best_distance_values,
+        calculate_distance(best_individual, origin_city, distance_matrix=distance_matrix),
+    ]
+    best_priority_fitness_values = [
+        *best_priority_fitness_values,
+        calculate_normalized_priority_fitness(
+            [priority_map[coord] for coord in best_individual],
+            min_priority_fitness,
+            max_priority_fitness,
+        ),
+    ]
 
+    generation = len(best_fitness_values)
+    print(f"Generation {generation}: Best fitness = {round(best_fitness, 2)}")
 
-def calculate_fitness(
-    path: List[Tuple[float, float]],
-    origin: Optional[Tuple[float, float]] = None,
-    distance_matrix: Optional[DistanceMatrix] = None,
-    coordinate_type: Literal["euclidean", "gps"] = "euclidean",
-) -> float:
-    """
-    Calculate the fitness of a given path based on the total distance.
-    If origin is provided, includes distance from origin to first stop and last stop back to origin.
+    new_population: List[List[Tuple[float, float]]] = [population[0]]  # Keep the best individual: ELITISM
 
-    Parameters:
-    - path (List[Tuple[float, float]]): A list of tuples representing the path,
-      where each tuple contains the coordinates of a point.
-    - origin (Tuple[float, float], optional): The origin point to start and end the route.
-    - distance_matrix (DistanceMatrix, optional): Precomputed distance matrix. When provided, used for O(1) lookups.
-    - coordinate_type (Literal['euclidean', 'gps']): Type of coordinates when distance_matrix is None.
-      'euclidean' for pixel/cartesian coordinates, 'gps' for latitude/longitude.
+    while len(new_population) < population_size:
+        parent1, parent2 = select_roulette_parents(population, population_fitness)
 
-    Returns:
-    float: The total distance of the path (pixels for euclidean, meters for gps).
-    """
-    distance = 0
-    n = len(path)
+        child1 = order_crossover(parent1, parent2)
+        child1 = mutate(child1, mutation_probability)
 
-    if distance_matrix is not None:
-        if origin is not None:
-            distance += distance_matrix.get_distance(origin, path[0])
-            for i in range(n - 1):
-                distance += distance_matrix.get_distance(path[i], path[i + 1])
-            distance += distance_matrix.get_distance(path[n - 1], origin)
-        else:
-            for i in range(n):
-                distance += distance_matrix.get_distance(path[i], path[(i + 1) % n])
-        return distance
+        new_population.append(child1)
 
-    if coordinate_type == "gps":
-        distance_func = lambda p1, p2: geodesic(p1, p2).meters
-    else:
-        distance_func = calculate_euclidean_distance
+    return new_population, best_fitness_values, best_distance_values, best_priority_fitness_values
 
-    if origin is not None:
-        distance += distance_func(origin, path[0])
-        for i in range(n - 1):
-            distance += distance_func(path[i], path[i + 1])
-        distance += distance_func(path[n - 1], origin)
-    else:
-        for i in range(n):
-            distance += distance_func(path[i], path[(i + 1) % n])
-
-    return distance
-
-
-def order_crossover(parent1: List[Tuple[float, float]], parent2: List[Tuple[float, float]]) -> List[Tuple[float, float]]:
-    """
-    Perform order crossover (OX) between two parent sequences to create a child sequence.
-
-    Parameters:
-    - parent1 (List[Tuple[float, float]]): The first parent sequence.
-    - parent2 (List[Tuple[float, float]]): The second parent sequence.
-
-    Returns:
-    List[Tuple[float, float]]: The child sequence resulting from the order crossover.
-    """
-    length = len(parent1)
-
-    # Choose two random indices for the crossover
-    start_index = random.randint(0, length - 1)
-    end_index = random.randint(start_index + 1, length)
-
-    # Initialize the child with a copy of the substring from parent1
-    child = parent1[start_index:end_index]
-
-    # Fill in the remaining positions with genes from parent2
-    remaining_positions = [i for i in range(length) if i < start_index or i >= end_index]
-    remaining_genes = [gene for gene in parent2 if gene not in child]
-
-    for position, gene in zip(remaining_positions, remaining_genes):
-        child.insert(position, gene)
-
-    return child
 
 ### demonstration: crossover test code
 # Example usage:
@@ -169,35 +149,6 @@ def order_crossover(parent1: List[Tuple[float, float]], parent2: List[Tuple[floa
 #           for _ in range(3)]
 
 
-
-# TODO: implement a mutation_intensity and invert pieces of code instead of just swamping two. 
-def mutate(solution:  List[Tuple[float, float]], mutation_probability: float) ->  List[Tuple[float, float]]:
-    """
-    Mutate a solution by inverting a segment of the sequence with a given mutation probability.
-
-    Parameters:
-    - solution (List[int]): The solution sequence to be mutated.
-    - mutation_probability (float): The probability of mutation for each individual in the solution.
-
-    Returns:
-    List[int]: The mutated solution sequence.
-    """
-    mutated_solution = copy.deepcopy(solution)
-
-    # Check if mutation should occur    
-    if random.random() < mutation_probability:
-        
-        # Ensure there are at least two cities to perform a swap
-        if len(solution) < 2:
-            return solution
-    
-        # Select a random index (excluding the last index) for swapping
-        index = random.randint(0, len(solution) - 2)
-        
-        # Swap the cities at the selected index and the next index
-        mutated_solution[index], mutated_solution[index + 1] = solution[index + 1], solution[index]   
-        
-    return mutated_solution
 
 ### Demonstration: mutation test code    
 # # Example usage:
@@ -251,11 +202,11 @@ if __name__ == '__main__':
     for generation in range(N_GENERATIONS):
   
         
-        population_fitness = [calculate_fitness(individual) for individual in population]    
+        population_fitness = [calculate_distance(individual) for individual in population]    
         
         population, population_fitness = sort_population(population,  population_fitness)
         
-        best_fitness = calculate_fitness(population[0])
+        best_fitness = calculate_distance(population[0])
         best_solution = population[0]
            
         best_fitness_values.append(best_fitness)
@@ -268,7 +219,7 @@ if __name__ == '__main__':
         while len(new_population) < POPULATION_SIZE:
             
             # SELECTION
-            parent1, parent2 = random.choices(population[:10], k=2)  # Select parents from the top 10 individuals
+            parent1, parent2 = select_random_top_parents(population)  # Select parents from the top individuals
             
             # CROSSOVER
             child1 = order_crossover(parent1, parent2)
