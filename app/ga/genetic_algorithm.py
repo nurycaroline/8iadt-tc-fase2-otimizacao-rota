@@ -1,13 +1,11 @@
-
-
 import random
 import math
-import copy 
+import copy
 import csv
 from typing import List, Tuple, Literal, Optional
 from geopy.distance import geodesic
 
-from distance_matrix import DistanceMatrix
+from app.ga.distance_matrix import DistanceMatrix
 
 default_problems = {
 5: [(733, 251), (706, 87), (546, 97), (562, 49), (576, 253)],
@@ -343,6 +341,3 @@ if __name__ == '__main__':
     
         print('generation: ', generation)
         population = new_population
-    
-
-

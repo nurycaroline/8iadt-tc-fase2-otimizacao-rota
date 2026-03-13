@@ -6,7 +6,6 @@ Created on Fri Dec 22 16:03:11 2023
 """
 import pylab
 import matplotlib.pyplot as plt
-import matplotlib.pyplot as plt
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 import matplotlib
 import pygame

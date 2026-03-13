@@ -1,38 +1,44 @@
-import pygame
-from pygame.locals import *
-import random
+"""
+Pygame visualizer for the TSP genetic algorithm.
+
+Run from the project root:
+    python scripts/pygame_visualizer.py
+"""
 import itertools
 import os
-from genetic_algorithm import (
+import random
+import sys
+
+import numpy as np
+import pygame
+from pygame.locals import *
+
+from app.ga.deliveries import get_deliveries_from_csv
+from app.ga.genetic_algorithm import (
+    calculate_distance,
+    calculate_fitness,
+    calculate_priority_fitness,
+    generate_random_population,
+    get_coordinates_from_csv,
+    get_positional_fitness_limits,
     mutate,
     order_crossover,
-    generate_random_population,
-    calculate_fitness,
-    calculate_distance,
-    calculate_priority_fitness,
     sort_population,
-    get_positional_fitness_limits,
 )
-from deliveries import get_deliveries_from_csv
-from distance_matrix import DistanceMatrix
-from draw_functions import (
-    draw_plot,
-    draw_two_plots,
+from app.ga.distance_matrix import DistanceMatrix
+from app.ga.draw_functions import (
+    CHART_HEIGHT_PX,
+    CHART_WIDTH_PX,
     draw_cities,
     draw_cities_with_colors,
     draw_controls_info,
     draw_paths_with_origin,
-    draw_shaded_paths_with_origin,
+    draw_plot,
     draw_priority_bar,
-    CHART_WIDTH_PX,
-    CHART_HEIGHT_PX,
+    draw_shaded_paths_with_origin,
+    draw_two_plots,
 )
-import sys
-import numpy as np
-import pygame
 
-
-# Define constant values
 # pygame
 WIDTH, HEIGHT = 1024, 800
 NODE_RADIUS = 5
@@ -56,15 +62,12 @@ BLUE = (0, 0, 255)
 PRIORITY_HIGH_COLOR = (245, 68, 5)
 PRIORITY_LOW_COLOR = (250, 211, 92)
 
-
 # Initialize problem
 # Using Random cities generation
 # cities_locations = [(random.randint(NODE_RADIUS + PLOT_X_OFFSET, WIDTH - NODE_RADIUS), random.randint(NODE_RADIUS, HEIGHT - NODE_RADIUS))
 #                     for _ in range(N_CITIES)]
 
-
-# # Using Deault Problems: 10, 12 or 15
-csv_path = os.path.join(os.path.dirname(__file__), 'data', 'data.csv')
+csv_path = os.path.join(os.path.dirname(__file__), "..", "data", "data.csv")
 deliveries = get_deliveries_from_csv(csv_path)
 
 # Separate origin (priority = -1), coordinates, and priorities
@@ -143,7 +146,6 @@ all_cities_normalized = normalize_coordinates(
 )
 origin_city_normalized = all_cities_normalized[0]
 cities_locations_normalized = all_cities_normalized[1:]
-
 
 # Using att48 benchmark
 # WIDTH, HEIGHT = 1500, 800
