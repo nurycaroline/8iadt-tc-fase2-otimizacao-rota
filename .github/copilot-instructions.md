@@ -2,21 +2,24 @@
 
 ## Visão do Projeto
 
-Sistema de otimização de rotas para distribuição de medicamentos em São Paulo utilizando algoritmo genético (Travelling Salesman Problem — TSP). O projeto é composto por um algoritmo de otimização, uma API REST e uma interface web.
+Sistema de otimização de rotas para distribuição de medicamentos utilizando algoritmo genético (Travelling Salesman Problem — TSP). O projeto é composto por um núcleo de algoritmo de otimização, uma API REST e uma interface web em Streamlit.
 
 ## Arquitetura
 
-Monorepo com 3 módulos:
+Projeto Python único com pacote principal `app/`:
 
-- **`algoritmo/`** — Algoritmo genético (GA) + visualização com Pygame. Resolve o TSP para encontrar a rota mais curta entre pontos de entrega.
-- **`backend/`** — API REST com FastAPI + SQLAlchemy + SQLite (async via aiosqlite). CRUD de insumos (medicamentos para entrega). Swagger automático em `/docs`.
-- **`frontend/`** — Interface web com Streamlit multipage. 3 telas: Otimização de Rota, Cadastro de Insumos, Chat.
+- **`app/ga/`** — Algoritmo genético (GA). Resolve o TSP para encontrar a rota mais curta entre pontos de entrega.
+- **`app/api/`** — API REST com FastAPI. Define rotas, schemas e dependências.
+- **`app/db/`** — Camada de persistência com SQLAlchemy 2.0 (async) + SQLite, modelos e repositórios.
+- **`app/ui/`** — Interface web com Streamlit multipage (`Home.py`, `pages/`, `components/`).
+- **`scripts/`** — Scripts utilitários (`dev.py`, `seed_data.py`, `pygame_visualizer.py`).
+- **`data/`** — Arquivos de dados (`data.csv`).
 
 ## Code Style
 
 - Python 3.14+
 - Type hints em todas as funções
-- Docstrings em português
+- Docstrings em português para camadas de API, serviços e UI
 - Nomes de variáveis e funções em inglês
 - Termos de domínio em português: remédio, insumo, prioridade, dias_para_entrega
 - Usar `Mapped` e `mapped_column` do SQLAlchemy (estilo moderno)
@@ -24,14 +27,14 @@ Monorepo com 3 módulos:
 
 ## Dados
 
-60 pontos de entrega de medicamentos em São Paulo com os seguintes campos:
+Conjunto de pontos de entrega de medicamentos com os seguintes campos:
 - `latitude` (float) — coordenada geográfica
 - `longitude` (float) — coordenada geográfica
 - `remedio` (str) — nome do medicamento
 - `dias_para_entrega` (int) — prazo de entrega
 - `prioridade` (int) — nível de prioridade (1 = alta, 2 = média, 3 = baixa)
 
-Os dados estão em `backend/data/data.csv` e são carregados via seed na inicialização do backend.
+O arquivo de dados fica em `data/data.csv`. Na primeira inicialização, o banco é populado automaticamente a partir desse CSV; também há o script `scripts/seed_data.py` para popular manualmente.
 
 ## Build & Run
 
@@ -39,24 +42,26 @@ Os dados estão em `backend/data/data.csv` e são carregados via seed na inicial
 # Executar tudo com Docker
 docker compose up --build
 
-# Backend: http://localhost:8000
-# Swagger: http://localhost:8000/docs
-# Frontend: http://localhost:8501
+# API:      http://localhost:8000
+# Swagger:  http://localhost:8000/docs
+# UI:       http://localhost:8501
 ```
 
 ### Execução local (sem Docker)
 
 ```bash
-# Backend
-cd backend
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
-uvicorn app.main:app --host 0.0.0.0 --port 8000
+export PYTHONPATH=.
 
-# Frontend
-cd frontend
-pip install -r requirements.txt
-streamlit run app.py --server.port=8501
+cp .env.example .env
+
+# API + UI juntos
+python scripts/dev.py
 ```
+
+API em `http://localhost:8000` e UI em `http://localhost:8501`.
 
 ## Algoritmo Genético
 
@@ -64,4 +69,4 @@ streamlit run app.py --server.port=8501
 - **Crossover**: Order Crossover (OX)
 - **Mutação**: swap de cidades adjacentes com probabilidade configurável
 - **Elitismo**: melhores indivíduos passam direto para próxima geração
-- Funções principais em `algoritmo/genetic_algorithm.py`: `generate_random_population`, `calculate_fitness`, `order_crossover`, `mutate`, `sort_population`
+- Funções principais em `app/ga/genetic_algorithm.py` e módulos relacionados (`distance_matrix.py`, etc.): `generate_random_population`, `calculate_fitness`, `order_crossover`, `mutate`, `sort_population`

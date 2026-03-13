@@ -1,5 +1,5 @@
 ---
-applyTo: "algoritmo/**"
+applyTo: "app/ga/**"
 ---
 
 # Algoritmo Genético — TSP (Travelling Salesman Problem)
@@ -7,15 +7,17 @@ applyTo: "algoritmo/**"
 ## Stack
 
 - Python puro com `random`, `math`, `copy`
-- Pygame para visualização (`draw_functions.py`)
-- Dados de coordenadas de São Paulo em `data/data.csv`
+- Núcleo do algoritmo em `app/ga/`
+- Visualização com Pygame via `scripts/pygame_visualizer.py`
+- Dados de coordenadas dos pontos de entrega em `data/data.csv`
 
 ## Estrutura
 
-- `genetic_algorithm.py` — funções do algoritmo genético
-- `draw_functions.py` — funções de visualização com Pygame
-- `tsp.py` — ponto de entrada que integra o GA com a visualização
+- `app/ga/genetic_algorithm.py` — funções principais do algoritmo genético
+- `app/ga/distance_matrix.py` — cálculo e cache da matriz de distâncias
+- `app/ga/draw_functions.py` — funções de suporte à visualização (quando usadas)
 - `data/data.csv` — coordenadas dos pontos de entrega
+- `scripts/pygame_visualizer.py` — ponto de entrada para visualizar o GA em tempo real
 
 ## Funções Principais (`genetic_algorithm.py`)
 

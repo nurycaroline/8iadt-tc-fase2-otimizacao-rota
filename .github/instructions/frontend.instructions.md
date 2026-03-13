@@ -1,37 +1,37 @@
 ---
-applyTo: "frontend/**"
+applyTo: "app/ui/**"
 ---
 
-# Frontend — Streamlit Multipage
+# UI — Streamlit Multipage
 
 ## Stack
 
-- Streamlit com multipage usando `st.Page` + `st.navigation` (API moderna)
-- Comunicação com backend via `requests`
-- `pandas` para manipulação e exibição de dados
+- Streamlit multipage
+- Comunicação com API (`app/api`) via `requests`
+- `pandas` para manipulação e exibição de dados tabulares
 
 ## Estrutura
 
-- `app.py` — entrada principal, configura `st.set_page_config` e define navegação com 3 páginas
-- `pages/rota.py` — Otimização de Rota (página padrão)
-- `pages/insumos.py` — CRUD de insumos via API
-- `pages/chat.py` — Chat (placeholder)
+- `app/ui/Home.py` — entrada principal; configura `st.set_page_config` e navegação inicial
+- `app/ui/pages/` — páginas adicionais (ex.: otimização de rota, gestão de insumos, chat)
+- `app/ui/components/` — componentes reutilizáveis (tabelas, formulários, cards, etc.)
 
 ## Convenções
 
 - Interface toda em português (títulos, labels, mensagens)
 - Usar `st.cache_data` para cachear chamadas à API quando apropriado
-- URL do backend via variável de ambiente: `os.environ.get("BACKEND_URL", "http://localhost:8000")`
+- URL da API via variável de ambiente: `os.environ.get("BACKEND_URL", "http://localhost:8000")`
 - Usar `st.dataframe` para exibir tabelas de dados
-- Usar `st.form` para formulários de cadastro
+- Usar `st.form` para formulários de cadastro/edição
 - Usar `st.chat_input` e `st.chat_message` para interface de chat
-- Ícones de página: 🗺️ (rota), 💊 (insumos), 💬 (chat)
 
-## Comunicação com Backend
+## Comunicação com API
 
 - Base URL configurável via `BACKEND_URL`
-- Endpoints consumidos:
-  - `GET /insumos` — listar insumos para tabela
-  - `POST /insumos` — criar novo insumo via formulário
+- Endpoints típicos:
+  - `GET /insumos/` — listar insumos para tabela
+  - `POST /insumos/` — criar novo insumo via formulário
   - `DELETE /insumos/{id}` — deletar insumo
+  - Demais endpoints conforme rotas em `app/api/routes/`
 - Tratar erros de conexão com `try/except` e exibir `st.error`
+
