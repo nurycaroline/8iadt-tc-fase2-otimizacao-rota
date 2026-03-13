@@ -1,21 +1,22 @@
 services:
-  backend:
-    build: ./backend
+  api:
+    build: .
+    command: uvicorn app.api.main:app --host 0.0.0.0 --port 8000
+    volumes:
+      - .:/app
     ports:
       - "8000:8000"
-    volumes:
-      - backend-data:/app/data
     env_file:
       - .env
 
-  frontend:
-    build: ./frontend
+  ui:
+    build: .
+    command: streamlit run app/ui/Home.py --server.port 8501 --server.address 0.0.0.0
+    volumes:
+      - .:/app
     ports:
       - "8501:8501"
     environment:
-      - BACKEND_URL=http://backend:8000
+      - BACKEND_URL=http://api:8000
     depends_on:
-      - backend
-
-volumes:
-  backend-data:
+      - api
