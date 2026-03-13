@@ -2,42 +2,30 @@
 Pygame visualizer for the TSP genetic algorithm.
 
 Run from the project root:
-    python scripts/pygame_visualizer.py
+    PYTHONPATH=. python scripts/pygame_visualizer.py
 """
 import itertools
 import os
-import random
 import sys
 
-import numpy as np
 import pygame
 from pygame.locals import *
 
 from app.ga.deliveries import get_deliveries_from_csv
-from app.ga.genetic_algorithm import (
-    calculate_distance,
-    calculate_fitness,
-    calculate_priority_fitness,
-    generate_random_population,
-    get_coordinates_from_csv,
-    get_positional_fitness_limits,
-    mutate,
-    order_crossover,
-    sort_population,
-)
 from app.ga.distance_matrix import DistanceMatrix
 from app.ga.draw_functions import (
     CHART_HEIGHT_PX,
     CHART_WIDTH_PX,
-    draw_cities,
     draw_cities_with_colors,
     draw_controls_info,
     draw_paths_with_origin,
-    draw_plot,
     draw_priority_bar,
     draw_shaded_paths_with_origin,
     draw_two_plots,
 )
+from app.ga.fitness import get_positional_fitness_limits
+from app.ga.genetic_algorithm import process_generation
+from app.ga.population import generate_random_population
 
 # pygame
 WIDTH, HEIGHT = 1024, 800
@@ -173,77 +161,9 @@ generation_counter = itertools.count(start=1)  # Start the counter at 1
 # Create Initial Population
 # TODO:- use some heuristic like Nearest Neighbour our Convex Hull to initialize
 population = generate_random_population(cities_locations, POPULATION_SIZE)
-best_fitness_values = []
-best_distance_values = []  # best route distance in meters per generation
-best_priority_fitness_values = []  # best priority fitness (0-1) per generation
-
-def process_generation():
-    global population, best_fitness_values, best_distance_values, best_priority_fitness_values
-
-    generation = next(generation_counter)
-
-    # Calculate raw distances once for all individuals
-    distances = [
-        calculate_distance(individual, origin_city, distance_matrix=distance_matrix)
-        for individual in population
-    ]
-    min_dist, max_dist = min(distances), max(distances)
-
-    # Combined fitness using pre-calculated distances
-    population_fitness = [
-        calculate_fitness(
-            distance=dist,
-            path_priorities=[priority_map[coord] for coord in individual],
-            distance_weight=DISTANCE_WEIGHT,
-            priority_weight=PRIORITY_WEIGHT,
-            min_distance=min_dist,
-            max_distance=max_dist,
-            min_priority_fitness=min_priority_fitness,
-            max_priority_fitness=max_priority_fitness,
-        )
-        for dist, individual in zip(distances, population)
-    ]
-
-    population, population_fitness = sort_population(
-        population, population_fitness)
-
-    best_fitness = population_fitness[0]
-    best_individual = population[0]
-
-    best_fitness_values.append(best_fitness)
-    best_distance_values.append(
-        calculate_distance(best_individual, origin_city, distance_matrix=distance_matrix)
-    )
-    best_priority_fitness_values.append(
-        calculate_priority_fitness(
-            [priority_map[coord] for coord in best_individual],
-            min_priority_fitness,
-            max_priority_fitness,
-        )
-    )
-
-    print(f"Generation {generation}: Best fitness = {round(best_fitness, 2)}")
-
-    new_population = [population[0]]  # Keep the best individual: ELITISM
-
-    while len(new_population) < POPULATION_SIZE:
-
-        # selection
-        # simple selection based on first 10 best solutions
-        # parent1, parent2 = random.choices(population[:10], k=2)
-
-        # solution based on fitness probability
-        probability = 1 / np.array(population_fitness)
-        parent1, parent2 = random.choices(population, weights=probability, k=2)
-
-        child1 = order_crossover(parent1, parent2)
-        # child1 = order_crossover(parent1, parent1)
-
-        child1 = mutate(child1, MUTATION_PROBABILITY)
-
-        new_population.append(child1)
-
-    population = new_population
+best_fitness_values: list[float] = []
+best_distance_values: list[float] = []  # best route distance in meters per generation
+best_priority_fitness_values: list[float] = []  # best priority fitness (0-1) per generation
 
 
 def draw_frame(show_second_best=True, paused=False):
@@ -314,7 +234,21 @@ while running:
     keys = pygame.key.get_pressed()
     
     if not paused or keys[pygame.K_RIGHT]:
-        process_generation()
+        population, best_fitness_values, best_distance_values, best_priority_fitness_values = process_generation(
+            population=population,
+            origin_city=origin_city,
+            distance_matrix=distance_matrix,
+            priority_map=priority_map,
+            min_priority_fitness=min_priority_fitness,
+            max_priority_fitness=max_priority_fitness,
+            distance_weight=DISTANCE_WEIGHT,
+            priority_weight=PRIORITY_WEIGHT,
+            mutation_probability=MUTATION_PROBABILITY,
+            population_size=POPULATION_SIZE,
+            best_fitness_values=best_fitness_values,
+            best_distance_values=best_distance_values,
+            best_priority_fitness_values=best_priority_fitness_values,
+        )
         draw_frame(show_second_best, paused)
     elif should_redraw:
         draw_frame(show_second_best, paused)
