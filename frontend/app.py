@@ -8,7 +8,8 @@ st.set_page_config(
 
 rota = st.Page("pages/rota.py", title="Otimização de Rota", icon="🗺️", default=True)
 insumos = st.Page("pages/insumos.py", title="Insumos", icon="💊")
+veiculos = st.Page("pages/veiculos.py", title="Veículos", icon="🚚")
 chat = st.Page("pages/chat.py", title="Chat", icon="💬")
 
-pg = st.navigation([rota, insumos, chat])
+pg = st.navigation([rota, insumos, veiculos, chat])
 pg.run()
