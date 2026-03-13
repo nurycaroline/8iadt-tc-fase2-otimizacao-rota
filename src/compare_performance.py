@@ -33,7 +33,7 @@ def compare_performance():
 
     plt.figure(figsize=(12, 8))  # Aumentamos um pouco a altura para caber a legenda abaixo
 
-    for experiment in history[-4:]:
+    for experiment in history[-10:]:
         routes = experiment.get('routes', [])
 
         # Filtra apenas veículos com distância > 0

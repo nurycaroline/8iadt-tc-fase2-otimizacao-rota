@@ -4,14 +4,18 @@ import random
 import itertools
 import os
 import sys
+
+import numpy as np
 import pygame
+from sklearn.cluster import KMeans
 
 from save_experiment_results import save_experiment_results
 from src.distance_matrix import DistanceMatrix
 from src.draw_functions import draw_routes, draw_fitness_chart, \
     draw_metrics_panel, draw_vehicle_table
 from src.genetic_algorithm import get_csv_data, fitness, sort_population, tournament_selection, crossover_multi, \
-    mutate_multi, get_sub_routes
+    mutate_multi, get_sub_routes, crossover_kmeans, mutate_kmeans, build_route, select_parents, crossover, mutate, \
+    split_routes
 
 # Define constant values
 # pygame
@@ -21,8 +25,8 @@ FPS = 30
 PLOT_X_OFFSET = 450
 
 # GA
-#N_CITIES = 60
-#POPULATION_SIZE = 180
+# N_CITIES = 60
+# POPULATION_SIZE = 180
 N_GENERATIONS = 5000
 MUTATION_PROBABILITY = 0.5
 
@@ -35,11 +39,11 @@ ORIGIN = (-23.55050, -46.63331)  # (latitude, longitude)
 # Transformação para o formato que o algoritmo entende (Dicionário)
 origem_dict = {
     'id': 0,
-    'lat': ORIGIN[0],   # Pega o primeiro valor da tupla
+    'lat': ORIGIN[0],  # Pega o primeiro valor da tupla
     'lon': ORIGIN[1],  # Pega o segundo valor da tupla
     'remedio': 'DEPOSITO',
-    'peso': 0,    # Peso zero para não afetar o limite do caminhão
-    'volume': 0   # Volume zero
+    'peso': 0,  # Peso zero para não afetar o limite do caminhão
+    'volume': 0  # Volume zero
 }
 
 # Define colors
@@ -47,7 +51,6 @@ WHITE = (255, 255, 255)
 BLACK = (0, 0, 0)
 RED = (255, 0, 0)
 BLUE = (0, 0, 255)
-
 
 # Initialize problem
 # Using Random cities generation
@@ -71,7 +74,7 @@ for i, row in enumerate(csv_data_remedios):
         "volume": float(row["volume_m3_remedio"])
     })
 
-#cities_locations = get_coordinates_from_csv(csv_data_remedios)
+# cities_locations = get_coordinates_from_csv(csv_data_remedios)
 # 1. Cria a lista começando APENAS com a origem
 cities_locations = [ORIGIN]
 
@@ -81,7 +84,6 @@ for d in deliveries:
 
 N_CITIES = len(cities_locations)
 POPULATION_SIZE = N_CITIES * 3  # Heuristic: population size proportional to number of cities
-
 
 csv_path_veiculos = os.path.join(os.path.dirname(__file__), 'data', 'veiculos.csv')
 data_veiculos = get_csv_data(csv_path_veiculos)
@@ -149,80 +151,156 @@ distance_matrix = DistanceMatrix(cities_locations, coordinate_type="gps")
 #
 #     return population
 
-def generate_initial_population_paper(deliveries, n_vehicles, pop_size):
+def generate_initial_population_delimiter(
+        deliveries,
+        n_vehicles,
+        distance_matrix,
+        pop_size,
+        strategy="hybrid"
+):
     population = []
-    for _ in range(pop_size):
-        rota = random.sample(deliveries, len(deliveries))
-        # Gera (n_veiculos - 1) pontos de corte aleatórios e ordenados
-        quebras = sorted(random.sample(range(1, len(deliveries)), n_vehicles - 1))
-        population.append({"rota": rota, "quebras": quebras})
-    return population
-
-
-def generate_initial_population_smart(deliveries, vehicles, pop_size):
-    population = []
-    n_vehicles = len(vehicles)
 
     for _ in range(pop_size):
-        # 1. Diversidade na ordem das entregas (mantendo prioridade como base)
-        # O random.random() garante que a ordem entre itens de mesma prioridade mude sempre
-        rota_sorted = sorted(deliveries, key=lambda x: (x['priority'], random.random()), reverse=True)
 
-        baldes = [[] for _ in range(n_vehicles)]
-        peso_acumulado = [0] * n_vehicles
-        vol_acumulado = [0] * n_vehicles
+        # Embaralha entregas
+        shuffled = deliveries[:]
+        random.shuffle(shuffled)
 
-        # 2. Distribuição Round-Robin com Início Aleatório
-        for entrega in rota_sorted:
-            # Sorteia qual veículo será o primeiro a "tentar" pegar esta entrega
-            start_v = random.randint(0, n_vehicles - 1)
-            atribuida = False
+        # Divide em grupos para veículos
+        grupos = [[] for _ in range(n_vehicles)]
+        for i, entrega in enumerate(shuffled):
+            grupos[i % n_vehicles].append(entrega)
 
-            for i in range(n_vehicles):
-                # Cicla entre os veículos a partir do start_v
-                v_idx = (start_v + i) % n_vehicles
-
-                v_cap_peso = vehicles[v_idx]['capacidade_kg']
-                v_cap_vol = vehicles[v_idx]['capacidade_vol']
-
-                if (peso_acumulado[v_idx] + entrega['peso'] <= v_cap_peso and
-                        vol_acumulado[v_idx] + entrega['volume'] <= v_cap_vol):
-                    baldes[v_idx].append(entrega)
-                    peso_acumulado[v_idx] += entrega['peso']
-                    vol_acumulado[v_idx] += entrega['volume']
-                    atribuida = True
-                    break
-
-            # Caso a entrega não caiba em nenhum (devido às folgas),
-            # força no veículo que tiver mais espaço sobrando proporcionalmente
-            if not atribuida:
-                v_idx = peso_acumulado.index(min(peso_acumulado))
-                baldes[v_idx].append(entrega)
-                peso_acumulado[v_idx] += entrega['peso']
-                vol_acumulado[v_idx] += entrega['volume']
-
-        # 3. Transformar Baldes em Rota Única + Quebras
-        nova_rota_unificada = []
+        # Otimiza rota dentro de cada grupo
+        rota_final = []
         quebras = []
-        for i in range(n_vehicles):
-            # NOVIDADE: Embaralha as entregas DENTRO do balde do veículo
-            # Isso cria caminhos diferentes para o mesmo conjunto de cidades
-            random.shuffle(baldes[i])
+        total = 0
 
-            nova_rota_unificada.extend(baldes[i])
+        for i, grupo in enumerate(grupos):
+            # Chama a função de construção de rota para otimizar a sequência dentro do grupo (hot start)
+            rota_grupo = build_route(grupo, distance_matrix, strategy)
+            rota_final.extend(rota_grupo)
+            total += len(rota_grupo)
+
             if i < n_vehicles - 1:
-                quebras.append(len(nova_rota_unificada))
+                quebras.append(total)
 
-        # 4. Ajuste final das quebras
-        quebras = sorted(list(set(quebras)))
-        while len(quebras) < n_vehicles - 1:
-            # Se um veículo ficou vazio, insere uma quebra aleatória para não travar o GA
-            quebras.append(random.randint(1, len(nova_rota_unificada) - 1))
-        quebras.sort()
-
-        population.append({"rota": nova_rota_unificada, "quebras": quebras})
+        population.append({
+            "rota": rota_final,
+            "quebras": quebras
+        })
 
     return population
+
+
+# def generate_initial_population_delimiter(
+#         deliveries,
+#         vehicles,
+#         pop_size,
+#         strategy="hybrid"
+# ):
+#     population = []
+#     n_vehicles = len(vehicles)
+#
+#     for _ in range(pop_size):
+#
+#         rota_sorted = sorted(
+#             deliveries,
+#             key=lambda x: (x['priority'], random.random()),
+#             reverse=True
+#         )
+#
+#         baldes = [[] for _ in range(n_vehicles)]
+#         peso_acumulado = [0] * n_vehicles
+#         vol_acumulado = [0] * n_vehicles
+#
+#         for entrega in rota_sorted:
+#             start_v = random.randint(0, n_vehicles - 1)
+#             atribuida = False
+#
+#             for i in range(n_vehicles):
+#                 v_idx = (start_v + i) % n_vehicles
+#
+#                 v_cap_peso = vehicles[v_idx]['capacidade_kg']
+#                 v_cap_vol = vehicles[v_idx]['capacidade_vol']
+#
+#                 if (peso_acumulado[v_idx] + entrega['peso'] <= v_cap_peso and
+#                         vol_acumulado[v_idx] + entrega['volume'] <= v_cap_vol):
+#                     baldes[v_idx].append(entrega)
+#                     peso_acumulado[v_idx] += entrega['peso']
+#                     vol_acumulado[v_idx] += entrega['volume']
+#                     atribuida = True
+#                     break
+#
+#             if not atribuida:
+#                 v_idx = peso_acumulado.index(min(peso_acumulado))
+#                 baldes[v_idx].append(entrega)
+#                 peso_acumulado[v_idx] += entrega['peso']
+#                 vol_acumulado[v_idx] += entrega['volume']
+#
+#         nova_rota_unificada = []
+#         quebras = []
+#
+#         for i in range(n_vehicles):
+#             rota_otimizada = build_route(baldes[i], strategy)
+#             nova_rota_unificada.extend(rota_otimizada)
+#
+#             if i < n_vehicles - 1:
+#                 quebras.append(len(nova_rota_unificada))
+#
+#         quebras = sorted(set(quebras))
+#         while len(quebras) < n_vehicles - 1 and len(nova_rota_unificada) > 1:
+#             quebras.append(random.randint(1, len(nova_rota_unificada) - 1))
+#         quebras.sort()
+#
+#         population.append({
+#             "rota": nova_rota_unificada,
+#             "quebras": quebras
+#         })
+#
+#     return population
+
+
+def generate_initial_population_kmeans(deliveries, n_vehicles, pop_size):
+    """
+    Clusteriza as entregas entre os veículos e gera uma população
+    onde cada veículo atende estritamente o seu cluster.
+    """
+    population = []
+
+    # 1. Extrair coordenadas (latitude, longitude)
+    coords = np.array([[d['lat'], d['lon']] for d in deliveries])
+
+    # 2. K-Means: Define a área de atuação de cada um dos N veículos
+    # O random_state garante que os clusters sejam consistentes
+    kmeans = KMeans(n_clusters=n_vehicles, random_state=42, n_init=10)
+    labels = kmeans.fit_predict(coords)
+
+    # 3. Organizar as entregas por veículo (Clusterização Fixa)
+    vehicle_clusters = [[] for _ in range(n_vehicles)]
+    for idx, cluster_label in enumerate(labels):
+        vehicle_clusters[cluster_label].append(deliveries[idx])
+
+    # 4. Criar a população
+    for _ in range(pop_size):
+        # Cada indivíduo é uma lista de sub-rotas (uma por veículo)
+        # Formato: [ [v1_entrega1, v1_entrega2], [v2_entrega1], ... ]
+        individual = []
+
+        for i in range(n_vehicles):
+            # Pegamos as entregas destinadas àquele veículo/cluster
+            rota_veiculo = vehicle_clusters[i].copy()
+
+            # Embaralhamos apenas a ORDEM das entregas dentro do cluster
+            # para dar diversidade à população inicial
+            random.shuffle(rota_veiculo)
+
+            individual.append(rota_veiculo)
+
+        population.append(individual)
+
+    return population
+
 
 prioridades = [d['priority'] for d in deliveries]
 pesos = [d['peso'] for d in deliveries]
@@ -232,6 +310,7 @@ capacidade_vol = float(data_veiculos[0]['volume_m3_veiculo'])
 
 n_deliveries = len(deliveries)
 n_vehicles = len(vehicles)
+
 
 # Normalize coordinates once for rendering
 def normalize_coordinates(cities, width, height, padding):
@@ -255,11 +334,11 @@ def normalize_coordinates(cities, width, height, padding):
         normalized.append((x, y))
     return normalized
 
+
 # Ajuste da Normalização para o tamanho do MAP_RECT
 MAP_W = int(WIDTH * 0.70)
 MAP_H = int(HEIGHT * 0.65)
 cities_locations_normalized = normalize_coordinates(cities_locations, MAP_W, MAP_H, 40)
-
 
 # Initialize Pygame
 pygame.init()
@@ -268,21 +347,21 @@ pygame.display.set_caption("TSP Solver using Pygame")
 clock = pygame.time.Clock()
 generation_counter = itertools.count(start=1)  # Start the counter at 1
 
-
 # Create Initial Population
 # TODO:- use some heuristic like Nearest Neighbour our Convex Hull to initialize
 
 start_execution_time = time.time()
 
 # population = generate_random_population(cities_locations, POPULATION_SIZE)
-#population = generate_nearest_neighbour_route(cities_locations, distance_matrix, POPULATION_SIZE)
+# population = generate_nearest_neighbour_route(cities_locations, distance_matrix, POPULATION_SIZE)
 # population = generate_convex_hull_population(cities_locations, distance_matrix, POPULATION_SIZE)
-#population = generate_hybrid_population(cities_locations, distance_matrix, POPULATION_SIZE)
+# population = generate_hybrid_population(cities_locations, distance_matrix, POPULATION_SIZE)
 
-population = generate_initial_population_smart(deliveries, vehicles, POPULATION_SIZE)
+population = generate_initial_population_delimiter(deliveries, n_vehicles, distance_matrix, POPULATION_SIZE)
 
 best_fitness_values = []
 best_solutions = []
+
 
 def process_generation():
     global population, best_fitness_values, best_solutions, current_generation
@@ -290,10 +369,10 @@ def process_generation():
     generation = next(generation_counter)
 
     population_fitness = [fitness(
-        individual, distance_matrix, vehicles, deliveries, origem_dict) for individual in population]
+        individual, distance_matrix, vehicles, origem_dict) for individual in population]
 
     population, population_fitness = sort_population(
-        population,  population_fitness)
+        population, population_fitness)
 
     # best_fitness = fitness(population[0], distance_matrix, vehicles, deliveries, origem_dict)
     best_solution = population_fitness[0]
@@ -308,7 +387,6 @@ def process_generation():
     new_population = [population[0]]  # Keep the best individual: ELITISM
 
     while len(new_population) < POPULATION_SIZE:
-
         # selection
         # simple selection based on first 10 best solutions
         # parent1, parent2 = random.choices(population[:10], k=2)
@@ -321,19 +399,15 @@ def process_generation():
         # parent1 = roulette_selection(population, population_fitness)
         # parent2 = roulette_selection(population, population_fitness)
 
+        # Seleção dos pais
+        parent1, parent2 = select_parents(population, population_fitness, "mixed")
 
-        # solution based on tournament selection
-        parent1 = tournament_selection(population, population_fitness, 3)
-        parent2 = tournament_selection(population, population_fitness, 3)
-
-        # solution based on rank selection
-        # parent1, parent2 = rank_selection(population, population_fitness)
 
         # Crossover multi-rota
-        child1 = crossover_multi(parent1, parent2)
+        child1 = crossover(parent1, parent2, "mixed", distance_matrix, origem_dict)
 
         # Mutação multi-rota
-        child1 = mutate_multi(child1, MUTATION_PROBABILITY, n_deliveries)
+        child1 = mutate(child1, "hybrid", mutation_probability=MUTATION_PROBABILITY)
 
         new_population.append(child1)
 
@@ -356,26 +430,53 @@ def build_routes_for_drawing(sub_routes, cities_normalized):
     return routes_px  # Retorne a lista completa
 
 
-def get_current_metrics(sub_routes, distance_matrix):
+def get_current_metrics(sub_routes, distance_matrix, deposito):
     metrics = []
+
     for v_idx, route in enumerate(sub_routes):
+        if not route:
+            metrics.append({
+                "id": v_idx,
+                "dist": 0,
+                "weight": 0,
+                "volume": 0,
+                "priority": []
+            })
+            continue
+
         dist_v = 0
+
+        # depósito -> primeira entrega
+        dist_v += distance_matrix.get_distance(
+            (deposito['lat'], deposito['lon']),
+            (route[0]['lat'], route[0]['lon'])
+        )
+
+        # entre entregas
         for i in range(len(route) - 1):
             dist_v += distance_matrix.get_distance(
                 (route[i]['lat'], route[i]['lon']),
                 (route[i + 1]['lat'], route[i + 1]['lon'])
             )
 
-        entregas_reais = route[1:-1]
+        # última entrega -> depósito
+        dist_v += distance_matrix.get_distance(
+            (route[-1]['lat'], route[-1]['lon']),
+            (deposito['lat'], deposito['lon'])
+        )
+
+        entregas_reais = route
+
         metrics.append({
             "id": v_idx,
             "dist": dist_v,
             "weight": sum(d['peso'] for d in entregas_reais),
             "volume": sum(d['volume'] for d in entregas_reais),
-            # REMOVIDO o [:3] para pegar a lista completa
             "priority": [d['priority'] for d in entregas_reais]
         })
+
     return metrics
+
 
 def generate_vehicle_colors(n_vehicles):
     colors = []
@@ -397,9 +498,6 @@ def draw_scene(screen, data):
     MAP_BG = (255, 255, 255)  # Fundo do MAPA: BRANCO
     PANEL_BG = (220, 220, 220)  # Outros painéis: CINZA ESCURO
     PANEL_BORDER = (180, 180, 180)
-    TEXT_DARK = (40, 40, 40)  # Texto escuro para títulos nos painéis claros
-    ACCENT = (0, 255, 180)  # Verde Neon (Destaque)
-    TEXT_WHITE = (230, 230, 230)  # Branco (Dados na Tabela)
 
     VEHICLE_COLORS = generate_vehicle_colors(len(vehicles))
 
@@ -422,10 +520,16 @@ def draw_scene(screen, data):
 
     # ===== PROCESSAMENTO E DESENHO =====
     best_ind = data["population"][0]
-    sub_routes = get_sub_routes(best_ind, data["origem_dict"])
+    vehicle_routes = split_routes(best_ind)
+    deposito_px = data["cities_locations_normalized"][0]  # ID 0 é a Origem
 
     # Mapa
-    all_routes_px = [[data["cities_locations_normalized"][d['id']] for d in r] for r in sub_routes]
+    all_routes_px = []
+    for route in vehicle_routes:
+        if not route: continue
+        # Adiciona depósito no início, as entregas, e depósito no fim
+        route_px = [deposito_px] + [data["cities_locations_normalized"][d['id']] for d in route] + [deposito_px]
+        all_routes_px.append(route_px)
     draw_routes(screen, map_rect, all_routes_px, VEHICLE_COLORS)
 
     # Gráfico
@@ -436,12 +540,12 @@ def draw_scene(screen, data):
     metrics = {
         "Geração": len(data["best_fitness_values"]),
         "Melhor Score": f"{data['best_fitness_values'][-1]:.4f}",
-        "Frota Ativa": sum(1 for r in sub_routes if len(r) > 2)
+        "Frota Ativa": sum(1 for r in vehicle_routes if len(r) > 2)
     }
     draw_metrics_panel(screen, metrics_rect, metrics)
 
     # Tabela
-    stats = get_current_metrics(sub_routes, data["distance_matrix"])
+    stats = get_current_metrics(vehicle_routes, data["distance_matrix"], deposito=data["origem_dict"])
     draw_vehicle_table(screen, table_rect, stats, VEHICLE_COLORS)
 
     pygame.display.flip()
@@ -454,7 +558,7 @@ show_second_best = True
 current_generation = 0
 while running:
     should_redraw = False
-    
+
     for event in pygame.event.get():
         if event.type == pygame.QUIT:
             running = False
@@ -514,12 +618,12 @@ melhor_individuo = population[0]
 
 # 2. Usa a função get_sub_routes para separar as rotas por veículo
 # Isso garante que teremos os dados de cada trajeto individualmente
-sub_rotas_objetos = get_sub_routes(melhor_individuo, origem_dict)
+# sub_rotas_objetos = get_sub_routes(melhor_individuo, origem_dict)
 
 from geopy.distance import geodesic
 
 routes_metadata = []
-for i, rota in enumerate(sub_rotas_objetos):
+for rota in melhor_individuo:
     coords_trajeto = [(d['lat'], d['lon']) for d in rota]
 
     # Cálculo via Geopy
@@ -551,7 +655,6 @@ save_experiment_results(
 )
 
 print(f"\n[FINISH] Processo concluído em {execution_time:.2f}s")
-
 
 # TODO: save the best individual in a file if it is better than the one saved.
 
