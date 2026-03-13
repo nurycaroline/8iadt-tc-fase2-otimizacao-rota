@@ -5,23 +5,68 @@ import streamlit as st
 
 BACKEND_URL = os.environ.get("BACKEND_URL", "http://localhost:8000")
 
-st.header("Otimização de Rota")
-st.info("Implementação futura — visualização do algoritmo genético")
 
-@st.cache_data
-def fetch_insumos():
+@st.cache_data(show_spinner="Carregando veículos…")
+def get_veiculos() -> list[dict]:
+    resp = requests.get(f"{BACKEND_URL}/veiculos/", timeout=10)
+    resp.raise_for_status()
+    return resp.json()
+
+
+@st.cache_data(show_spinner="Carregando insumos…")
+def get_insumos() -> list[dict]:
     resp = requests.get(f"{BACKEND_URL}/insumos/", timeout=10)
     resp.raise_for_status()
     return resp.json()
 
-# Preview: mapa com coordenadas dos insumos
+
+def create_entrega(data: dict) -> dict:
+    resp = requests.post(f"{BACKEND_URL}/entregas/", json=data, timeout=10)
+    resp.raise_for_status()
+    return resp.json()
+
+
+st.header("Início")
+st.write("Selecione veículos e insumos para gerar uma entrega.")
+
 try:
-    insumos = fetch_insumos()
-    if insumos:
-        coords = [{"lat": i["latitude"], "lon": i["longitude"]} for i in insumos]
-        st.subheader("Pontos de entrega")
-        st.map(coords)
+    veiculos = get_veiculos()
+    insumos = get_insumos()
+except requests.RequestException as e:
+    st.error(f"Erro ao carregar dados para entrega: {e}")
+    st.stop()
+
+if not veiculos:
+    st.info("Nenhum veículo cadastrado.")
+if not insumos:
+    st.info("Nenhum insumo cadastrado.")
+
+veiculo_options = {f"{v['id']} — {v['placa']}": v["id"] for v in veiculos}
+insumo_options = {f"{i['id']} — {i['remedio']}": i["id"] for i in insumos}
+
+selected_veiculos = st.multiselect(
+    "Selecionar 1 ou mais veículos",
+    options=list(veiculo_options.keys()),
+)
+
+selected_insumos = st.multiselect(
+    "Selecionar 1 ou mais insumos",
+    options=list(insumo_options.keys()),
+)
+
+if st.button("Criar rota", type="primary"):
+    if not selected_veiculos:
+        st.error("Selecione ao menos 1 veículo.")
+    elif not selected_insumos:
+        st.error("Selecione ao menos 1 insumo.")
     else:
-        st.warning("Nenhum insumo cadastrado para exibir no mapa.")
-except requests.RequestException:
-    st.warning("Não foi possível conectar ao backend para carregar os pontos de entrega.")
+        payload = {
+            "veiculo_ids": [veiculo_options[v] for v in selected_veiculos],
+            "insumo_ids": [insumo_options[i] for i in selected_insumos],
+        }
+        try:
+            entrega = create_entrega(payload)
+            st.cache_data.clear()
+            st.success(f"Entrega criada com sucesso! ID: {entrega['id']}")
+        except requests.RequestException as e:
+            st.error(f"Erro ao criar entrega: {e}")

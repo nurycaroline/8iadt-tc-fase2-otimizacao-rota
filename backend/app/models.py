@@ -1,4 +1,6 @@
-from sqlalchemy import Integer, Float, String
+from datetime import datetime
+
+from sqlalchemy import Integer, Float, String, DateTime, JSON
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -24,3 +26,12 @@ class Veiculo(Base):
     volume_m3: Mapped[float] = mapped_column(Float, nullable=False)
     velocidade_media_kmh: Mapped[float] = mapped_column(Float, nullable=False)
     custo_por_km: Mapped[float] = mapped_column(Float, nullable=False)
+
+
+class Entrega(Base):
+    __tablename__ = "entregas"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    veiculo_ids: Mapped[list[int]] = mapped_column(JSON, nullable=False)
+    insumo_ids: Mapped[list[int]] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)

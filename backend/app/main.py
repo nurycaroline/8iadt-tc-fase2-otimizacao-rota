@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.database import engine, Base, async_session
 from app.routes.supplies import router as supplies_router 
 from app.routes.chat import router as chat_router
+from app.routes.deliveries import router as deliveries_router
 from app.routes.vehicles import router as vehicles_router
 from app.seed import seed_insumos, seed_veiculos
 
@@ -37,3 +38,4 @@ app.add_middleware(
 app.include_router(supplies_router)
 app.include_router(chat_router)
 app.include_router(vehicles_router)
+app.include_router(deliveries_router)
