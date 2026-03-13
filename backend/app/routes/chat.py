@@ -1,7 +1,9 @@
 from app.schemas.chat import ChatRequest, ChatResponse
+from app.llm import LLMService
 from fastapi import APIRouter
 
 router = APIRouter(prefix="/chat", tags=["chat"])
+llm_service = LLMService()
 
 
 @router.get("")
@@ -13,5 +15,6 @@ async def get():
 
 @router.post("", response_model=ChatResponse)
 async def post(request: ChatRequest):
-    reply = f"Você disse: {request.message}"
-    return ChatResponse(reply=reply)
+    user_input = request.message
+    response = llm_service.generate_llm_response(user_input)
+    return ChatResponse(reply=response)
