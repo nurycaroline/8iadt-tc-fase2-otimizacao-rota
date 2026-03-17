@@ -18,8 +18,8 @@ from app.ga.distance_matrix import DistanceMatrix
 from app.ga.draw_functions import (
     CHART_HEIGHT_PX,
     CHART_WIDTH_PX,
-    draw_cities_with_colors,
     draw_controls_info,
+    draw_locations_with_colors,
     draw_paths_with_origin,
     draw_priority_bar,
     draw_shaded_paths_with_origin,
@@ -27,7 +27,12 @@ from app.ga.draw_functions import (
 )
 from app.ga.fitness import get_positional_fitness_limits
 from app.ga.genetic_algorithm import process_generation
-from app.ga.population import generate_random_population
+from app.ga.population import (
+    generate_convex_hull_population,
+    generate_hybrid_population,
+    generate_nearest_neighbour_route,
+    generate_random_population,
+)
 
 # pygame
 WIDTH, HEIGHT = 1024, 800
@@ -36,12 +41,11 @@ FPS = 30
 PLOT_X_OFFSET = 450
 
 # GA
-N_CITIES = 15
 POPULATION_SIZE = 180
 N_GENERATIONS = None
 MUTATION_PROBABILITY = 0.5
-PRIORITY_WEIGHT = 0.7
-DISTANCE_WEIGHT = 0.3
+PRIORITY_WEIGHT = 0.55
+DISTANCE_WEIGHT = 0.45
 
 # Define colors
 WHITE = (255, 255, 255)
@@ -53,23 +57,20 @@ PRIORITY_HIGH_COLOR = (245, 68, 5)
 PRIORITY_LOW_COLOR = (250, 211, 92)
 
 # Initialize problem
-# Using Random cities generation
-# cities_locations = [(random.randint(NODE_RADIUS + PLOT_X_OFFSET, WIDTH - NODE_RADIUS), random.randint(NODE_RADIUS, HEIGHT - NODE_RADIUS))
-#                     for _ in range(N_CITIES)]
-
 csv_path = os.path.join(os.path.dirname(__file__), "..", "data", "data.csv")
 deliveries = get_deliveries_from_csv(csv_path)
+all_locations = [d[:2] for d in deliveries]
 
 # Separate origin (priority = -1), coordinates, and priorities
-origin_city = deliveries[0][:2]
-cities_locations = [d[:2] for d in deliveries[1:]]
-priorities = [d[2] for d in deliveries[1:]]
+origin_location = all_locations[0][:2]
+delivery_locations = [d for d in all_locations[1:]]
+priorities = [d[2] for d in deliveries]
 
 # Pre-calculate priority fitness bounds (once, used for all generations)
 min_priority_fitness, max_priority_fitness = get_positional_fitness_limits(priorities)
 
 # Priority lookup per coordinate (for path order -> priority list)
-priority_map = {coord: priority for coord, priority in zip(cities_locations, priorities)}
+priority_map = {coord: priority for coord, priority in zip(all_locations, priorities)}
 
 # Priority -> color scale: RED (higher priority, lower number) to YELLOW (lower priority, higher number)
 unique_priority_levels = sorted(set(priorities))
@@ -82,24 +83,23 @@ for i, p in enumerate(unique_priority_levels):
         int(PRIORITY_HIGH_COLOR[1] + (PRIORITY_LOW_COLOR[1] - PRIORITY_HIGH_COLOR[1]) * t),
         int(PRIORITY_HIGH_COLOR[2] + (PRIORITY_LOW_COLOR[2] - PRIORITY_HIGH_COLOR[2]) * t),
     )
-city_colors = [priority_to_color[p] for p in priorities]
+location_colors = [priority_to_color[p] for p in priorities]
 
 # Precompute distance matrix once (avoids repeated geopy calls during evolution)
-all_cities = [origin_city] + cities_locations
-distance_matrix = DistanceMatrix(all_cities, coordinate_type="gps")
+distance_matrix = DistanceMatrix(all_locations, coordinate_type="gps")
 
 # Normalize coordinates once for rendering
-def normalize_coordinates(cities, width, height, x_offset, node_radius):
+def normalize_coordinates(locations, width, height, x_offset, node_radius):
     """
     Normalize coordinates from lat/lon space to pixel space for rendering.
     Returns normalized coordinates while preserving original coordinates for calculations.
     """
-    if not cities:
+    if not locations:
         return []
     
     # Extract x (longitude) and y (latitude) values
-    lons = [city[0] for city in cities]
-    lats = [city[1] for city in cities]
+    lons = [location[0] for location in locations]
+    lats = [location[1] for location in locations]
     
     # Find min/max for normalization
     min_lon, max_lon = min(lons), max(lons)
@@ -122,7 +122,7 @@ def normalize_coordinates(cities, width, height, x_offset, node_radius):
     
     # Normalize coordinates to pixel space
     normalized = []
-    for lon, lat in cities:
+    for lon, lat in locations:
         x = int((lon - min_lon) * scale + x_offset + node_radius)
         # Invert y-axis (screen coordinates go top-down)
         y = int((max_lat - lat) * scale + node_radius)
@@ -130,27 +130,12 @@ def normalize_coordinates(cities, width, height, x_offset, node_radius):
     
     return normalized
 
-# Normalize both origin and regular cities
-all_cities_normalized = normalize_coordinates(
-    [origin_city] + cities_locations, WIDTH, HEIGHT, PLOT_X_OFFSET, NODE_RADIUS
+# Normalize both origin and regular locations
+all_locations_normalized = normalize_coordinates(
+    [origin_location] + delivery_locations, WIDTH, HEIGHT, PLOT_X_OFFSET, NODE_RADIUS
 )
-origin_city_normalized = all_cities_normalized[0]
-cities_locations_normalized = all_cities_normalized[1:]
-
-# Using att48 benchmark
-# WIDTH, HEIGHT = 1500, 800
-# att_cities_locations = np.array(att_48_cities_locations)
-# max_x = max(point[0] for point in att_cities_locations)
-# max_y = max(point[1] for point in att_cities_locations)
-# scale_x = (WIDTH - PLOT_X_OFFSET - NODE_RADIUS) / max_x
-# scale_y = HEIGHT / max_y
-# cities_locations = [(int(point[0] * scale_x + PLOT_X_OFFSET),
-#                      int(point[1] * scale_y)) for point in att_cities_locations]
-# target_solution = [cities_locations[i-1] for i in att_48_cities_order]
-# fitness_target_solution = calculate_fitness(target_solution)
-# print(f"Best Solution: {fitness_target_solution}")
-# ----- Using att48 benchmark
-
+origin_location_normalized = all_locations_normalized[0]
+delivery_locations_normalized = all_locations_normalized[1:]
 
 # Initialize Pygame
 pygame.init()
@@ -161,8 +146,18 @@ generation_counter = itertools.count(start=1)  # Start the counter at 1
 
 
 # Create Initial Population
-# TODO:- use some heuristic like Nearest Neighbour our Convex Hull to initialize
-population = generate_random_population(cities_locations, POPULATION_SIZE)
+
+# population = generate_random_population(delivery_locations, POPULATION_SIZE)
+# population = generate_convex_hull_population(
+#     delivery_locations, distance_matrix, POPULATION_SIZE
+# )
+# population = generate_nearest_neighbour_route(
+#     delivery_locations, distance_matrix, POPULATION_SIZE
+# )
+population = generate_hybrid_population(
+    delivery_locations, distance_matrix, POPULATION_SIZE
+)
+
 best_fitness_values: list[float] = []
 best_distance_values: list[float] = []  # best route distance in meters per generation
 best_priority_fitness_values: list[float] = []  # best priority fitness (0-1) per generation
@@ -198,25 +193,25 @@ def draw_frame(show_second_best=True, paused=False):
     draw_controls_info(screen, paused, show_second_best, y_position=CHART_HEIGHT_PX + 32)
 
     # Map solutions to normalized coordinates for drawing
-    best_solution_normalized = [cities_locations_normalized[cities_locations.index(city)] for city in best_solution]
-    second_solution_normalized = [cities_locations_normalized[cities_locations.index(city)] for city in population[1]]
+    best_solution_normalized = [delivery_locations_normalized[delivery_locations.index(location)] for location in best_solution]
+    second_solution_normalized = [delivery_locations_normalized[delivery_locations.index(location)] for location in population[1]]
 
     # Draw paths including origin connections
     if show_second_best:
-        draw_paths_with_origin(screen, origin_city_normalized, second_solution_normalized, rgb_color=(128, 128, 128), width=1)
+        draw_paths_with_origin(screen, origin_location_normalized, second_solution_normalized, rgb_color=(128, 128, 128), width=1)
     # Draw best solution afterwards so it's fully visible
-    draw_shaded_paths_with_origin(screen, origin_city_normalized, best_solution_normalized, start_color=(94, 255, 0), end_color=(66, 135, 245), width=3)
+    draw_shaded_paths_with_origin(screen, origin_location_normalized, best_solution_normalized, start_color=(94, 255, 0), end_color=(66, 135, 245), width=3)
     
-    # Draw cities by priority (RED = highest, YELLOW = lowest); origin in BLUE
-    draw_cities_with_colors(screen, cities_locations_normalized, city_colors, NODE_RADIUS)
-    pygame.draw.circle(screen, BLUE, origin_city_normalized, NODE_RADIUS + 2)  # Origin slightly larger
+    # Draw locations by priority (RED = highest, YELLOW = lowest); origin in BLUE
+    draw_locations_with_colors(screen, delivery_locations_normalized, location_colors, NODE_RADIUS)
+    pygame.draw.circle(screen, BLUE, origin_location_normalized, NODE_RADIUS + 2)  # Origin slightly larger
 
     pygame.display.flip()
 
 
 # Main game loop
 running = True
-paused = False
+paused = True
 show_second_best = True
 should_redraw = True
 while running:
@@ -238,7 +233,7 @@ while running:
     if not paused or keys[pygame.K_RIGHT]:
         population, best_fitness_values, best_distance_values, best_priority_fitness_values = process_generation(
             population=population,
-            origin_city=origin_city,
+            origin_location=origin_location,
             distance_matrix=distance_matrix,
             priority_map=priority_map,
             min_priority_fitness=min_priority_fitness,

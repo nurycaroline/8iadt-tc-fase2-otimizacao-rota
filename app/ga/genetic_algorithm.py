@@ -41,7 +41,7 @@ def get_coordinates_from_csv(csv_path: str) -> List[Tuple[float, float]]:
 
 def process_generation(
     population: List[List[Tuple[float, float]]],
-    origin_city: Tuple[float, float],
+    origin_location: Tuple[float, float],
     distance_matrix: DistanceMatrix,
     priority_map: Dict[Tuple[float, float], int],
     min_priority_fitness: float,
@@ -68,7 +68,7 @@ def process_generation(
     """
     # Calculate raw distances once for all individuals
     distances = [
-        calculate_distance(individual, origin_city, distance_matrix=distance_matrix)
+        calculate_distance(individual, origin_location, distance_matrix=distance_matrix)
         for individual in population
     ]
     min_dist, max_dist = min(distances), max(distances)
@@ -96,7 +96,7 @@ def process_generation(
     best_fitness_values = [*best_fitness_values, best_fitness]
     best_distance_values = [
         *best_distance_values,
-        calculate_distance(best_individual, origin_city, distance_matrix=distance_matrix),
+        calculate_distance(best_individual, origin_location, distance_matrix=distance_matrix),
     ]
     best_priority_fitness_values = [
         *best_priority_fitness_values,
