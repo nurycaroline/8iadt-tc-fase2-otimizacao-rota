@@ -25,7 +25,7 @@ from app.ga.draw_functions import (
 )
 from app.ga.fitness import get_positional_fitness_limits
 from app.ga.genetic_algorithm import process_generation
-from app.ga.population import generate_convex_hull_population, generate_random_population
+from app.ga.population import generate_convex_hull_population, generate_nearest_neighbour_route, generate_random_population
 
 # pygame
 WIDTH, HEIGHT = 1024, 800
@@ -141,7 +141,10 @@ generation_counter = itertools.count(start=1)  # Start the counter at 1
 # Create Initial Population
 
 # population = generate_random_population(delivery_locations, POPULATION_SIZE)
-population = generate_convex_hull_population(
+# population = generate_convex_hull_population(
+#     delivery_locations, distance_matrix, POPULATION_SIZE
+# )
+population = generate_nearest_neighbour_route(
     delivery_locations, distance_matrix, POPULATION_SIZE
 )
 

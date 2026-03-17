@@ -102,6 +102,66 @@ def generate_convex_hull_population(
 
     return population
 
+def generate_nearest_neighbour_route(locations, distance_matrix, population_size) -> List[
+    List[Tuple[float, float]]]:
+    """
+    Generate a population of routes using the nearest neighbour heuristic.
+    Parameters:
+        - locations (List[Tuple[float, float]]): A list of tuples representing the locations,
+        where each tuple contains the latitude and longitude.
+        - distance_matrix (DistanceMatrix): A precomputed distance matrix for the locations.
+        - population_size (int): The size of the population, i.e., the number of routes
+        to generate.
+    Returns:
+        List[List[Tuple[float, float]]]: A list of routes, where each route is
+        represented as a list of locations, generated using the nearest neighbour heuristic.
+
+    """
+    n = len(locations)
+    population = []
+
+    # Generate routes using the nearest neighbour heuristic starting from random locations
+
+    for _ in range(population_size):
+
+        start = random.randint(0, n - 1)
+
+        # Using Backtracking to generate a route based on the nearest neighbour heuristic
+
+        visited = [False] * n
+        route = []
+
+        current = start
+        visited[current] = True
+        route.append(locations[current])
+
+        for _ in range(n - 1):
+
+            nearest_location = None
+            nearest_distance = float("inf")
+
+            # Find the nearest unvisited location
+
+            for j in range(n):
+                if not visited[j]:
+
+                    d = distance_matrix.get_distance(
+                        locations[current],
+                        locations[j]
+                    )
+
+                    if d < nearest_distance:
+                        nearest_distance = d
+                        nearest_location = j
+
+            visited[nearest_location] = True
+            route.append(locations[nearest_location])
+            current = nearest_location
+
+        population.append(route)
+
+    return population
+
 
 def generate_hybrid_population(
     cities: List[Tuple[float, float]],
