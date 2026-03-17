@@ -36,6 +36,10 @@ Conjunto de pontos de entrega de medicamentos com os seguintes campos:
 
 O arquivo de dados fica em `data/data.csv`. Na primeira inicialização, o banco é populado automaticamente a partir desse CSV; também há o script `scripts/seed_data.py` para popular manualmente.
 
+## Python / ambiente virtual
+
+Antes de rodar qualquer comando `python`, `pip` ou `pytest`: ativar o venv do projeto. Pastas típicas: `.venv` ou `ambiente_virtual`. Ex.: `source .venv/bin/activate && python scripts/dev.py`. Se nenhuma existir: tentar descobrir o venv (ex.: outros nomes comuns ou diretórios com `pyvenv.cfg`). Se não encontrar ou encontrar mais de um, perguntar ao usuário.
+
 ## Build & Run
 
 ```bash
