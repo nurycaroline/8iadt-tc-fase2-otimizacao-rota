@@ -198,7 +198,7 @@ def draw_frame(show_second_best=True, paused=False):
 
 # Main game loop
 running = True
-paused = False
+paused = True
 show_second_best = True
 should_redraw = True
 while running:
