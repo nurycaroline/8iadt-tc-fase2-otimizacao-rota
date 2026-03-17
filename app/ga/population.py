@@ -164,14 +164,59 @@ def generate_nearest_neighbour_route(locations, distance_matrix, population_size
 
 
 def generate_hybrid_population(
-    cities: List[Tuple[float, float]],
-    distance_matrix: DistanceMatrix,
-    population_size: int,
+    locations,
+    distance_matrix,
+    population_size,
+    *,
+    random_rate: float | None = None,
+    nearest_neighbor_rate: float | None = None,
+    convex_hull_rate: float | None = None,
 ) -> List[List[Tuple[float, float]]]:
     """
-    TODO: Generate a hybrid population combining random, nearest-neighbour, and convex-hull heuristics.
+    Gera uma população inicial híbrida usando três estratégias:
+
+    Por padrão: 40% Random, 30% Nearest Neighbor, 30% Convex Hull Insertion.
+
+    Cada metodo já existente é chamado separadamente e as populações
+    são combinadas em uma única população final.
+
+    Args:
+        locations: Lista de localizações (lat, lon).
+        distance_matrix: Matriz de distâncias pré-computada.
+        population_size: Tamanho total da população.
+        random_rate: Fração da população gerada aleatoriamente (0-1).
+        nearest_neighbor_rate: Fração gerada por nearest neighbor (0-1).
+        convex_hull_rate: Fração gerada por convex hull insertion (0-1).
+
+    Se qualquer um dos três rates for informado, os outros dois também devem
+    ser informados, e a soma dos três deve ser 1.0.
     """
-    raise NotImplementedError(
-        "generate_hybrid_population is not implemented yet. "
-        "Use generate_random_population for now.",
+    custom_rates = [random_rate, nearest_neighbor_rate, convex_hull_rate]
+    n_provided = sum(r is not None for r in custom_rates)
+
+    if 0 < n_provided < 3:
+        raise ValueError(
+            "Provide rates for all three strategies or none: "
+            "random_rate, nearest_neighbor_rate, convex_hull_rate."
+        )
+    if n_provided == 3:
+        for name, r in zip(
+            ("random_rate", "nearest_neighbor_rate", "convex_hull_rate"), custom_rates
+        ):
+            if not (0 <= r <= 1):
+                raise ValueError(f"{name} must be between 0 and 1, got {r}.")
+        if abs(sum(custom_rates) - 1.0) > 1e-9:
+            raise ValueError(f"Rates must sum to 1.0, got {sum(custom_rates)}.")
+
+    r_frac = random_rate or 0.4
+    nn_frac = nearest_neighbor_rate or 0.3
+
+    n_random = int(population_size * r_frac)
+    n_nearest = int(population_size * nn_frac)
+    n_hull = population_size - n_random - n_nearest
+
+    return (
+        generate_random_population(locations, n_random)
+        + generate_nearest_neighbour_route(locations, distance_matrix, n_nearest)
+        + generate_convex_hull_population(locations, distance_matrix, n_hull)
     )

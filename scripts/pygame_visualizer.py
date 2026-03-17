@@ -16,8 +16,8 @@ from app.ga.distance_matrix import DistanceMatrix
 from app.ga.draw_functions import (
     CHART_HEIGHT_PX,
     CHART_WIDTH_PX,
-    draw_locations_with_colors,
     draw_controls_info,
+    draw_locations_with_colors,
     draw_paths_with_origin,
     draw_priority_bar,
     draw_shaded_paths_with_origin,
@@ -25,7 +25,12 @@ from app.ga.draw_functions import (
 )
 from app.ga.fitness import get_positional_fitness_limits
 from app.ga.genetic_algorithm import process_generation
-from app.ga.population import generate_convex_hull_population, generate_nearest_neighbour_route, generate_random_population
+from app.ga.population import (
+    generate_convex_hull_population,
+    generate_hybrid_population,
+    generate_nearest_neighbour_route,
+    generate_random_population,
+)
 
 # pygame
 WIDTH, HEIGHT = 1024, 800
@@ -144,7 +149,10 @@ generation_counter = itertools.count(start=1)  # Start the counter at 1
 # population = generate_convex_hull_population(
 #     delivery_locations, distance_matrix, POPULATION_SIZE
 # )
-population = generate_nearest_neighbour_route(
+# population = generate_nearest_neighbour_route(
+#     delivery_locations, distance_matrix, POPULATION_SIZE
+# )
+population = generate_hybrid_population(
     delivery_locations, distance_matrix, POPULATION_SIZE
 )
 
