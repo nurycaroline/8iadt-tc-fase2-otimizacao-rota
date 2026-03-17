@@ -10,6 +10,7 @@ from matplotlib.backends.backend_agg import FigureCanvasAgg
 import matplotlib
 import pygame
 from typing import List, Tuple, Dict
+import numpy as np
 
 matplotlib.use("Agg")
 
@@ -76,40 +77,40 @@ def draw_two_plots(
     plt.close(fig)
 
 
-def draw_cities(screen: pygame.Surface, cities_locations: List[Tuple[int, int]], rgb_color: Tuple[int, int, int], node_radius: int) -> None:
+def draw_locations(screen: pygame.Surface, locations: List[Tuple[int, int]], rgb_color: Tuple[int, int, int], node_radius: int) -> None:
     """
-    Draws circles representing cities on the given Pygame screen.
+    Draws circles representing locations on the given Pygame screen.
 
     Parameters:
-    - screen (pygame.Surface): The Pygame surface on which to draw the cities.
-    - cities_locations (List[Tuple[int, int]]): List of (x, y) coordinates representing the locations of cities.
-    - rgb_color (Tuple[int, int, int]): Tuple of three integers (R, G, B) representing the color of the city circles.
-    - node_radius (int): The radius of the city circles.
+    - screen (pygame.Surface): The Pygame surface on which to draw the locations.
+    - locations (List[Tuple[int, int]]): List of (x, y) coordinates representing the locations.
+    - rgb_color (Tuple[int, int, int]): Tuple of three integers (R, G, B) representing the color of the location circles.
+    - node_radius (int): The radius of the location circles.
 
     Returns:
     None
     """
-    for city_location in cities_locations:
-        pygame.draw.circle(screen, rgb_color, city_location, node_radius)
+    for location in locations:
+        pygame.draw.circle(screen, rgb_color, location, node_radius)
 
 
-def draw_cities_with_colors(
+def draw_locations_with_colors(
     screen: pygame.Surface,
-    cities_locations: List[Tuple[int, int]],
+    locations: List[Tuple[int, int]],
     colors: List[Tuple[int, int, int]],
     node_radius: int,
 ) -> None:
     """
-    Draws circles representing cities, each with its own color (e.g. by priority).
+    Draws circles representing locations, each with its own color (e.g. by priority).
 
     Parameters:
-    - screen: The Pygame surface on which to draw the cities.
-    - cities_locations: List of (x, y) coordinates of cities.
-    - colors: List of (R, G, B) per city, same length as cities_locations.
-    - node_radius: Radius of the city circles.
+    - screen: The Pygame surface on which to draw the locations.
+    - locations: List of (x, y) coordinates of locations.
+    - colors: List of (R, G, B) per location, same length as locations.
+    - node_radius: Radius of the location circles.
     """
-    for city_location, rgb_color in zip(cities_locations, colors):
-        pygame.draw.circle(screen, rgb_color, city_location, node_radius)
+    for location, rgb_color in zip(locations, colors):
+        pygame.draw.circle(screen, rgb_color, location, node_radius)
 
 
 
@@ -172,8 +173,8 @@ def draw_text(screen: pygame.Surface, text: str, color: pygame.Color) -> None:
     my_font = pygame.font.SysFont('Arial', font_size)
     text_surface = my_font.render(text, False, color)
     
-    cities_locations = []  # Assuming you have this list defined somewhere
-    text_position = (np.average(np.array(cities_locations)[:, 0]), HEIGHT - 1.5 * font_size)
+    locations = []  # Assuming you have this list defined somewhere
+    text_position = (np.average(np.array(locations)[:, 0]), HEIGHT - 1.5 * font_size)
     
     screen.blit(text_surface, text_position)
 
@@ -275,7 +276,7 @@ def draw_shaded_paths_with_origin(screen: pygame.Surface, origin: Tuple[int, int
 
 def draw_priority_bar(
     screen: pygame.Surface,
-    path_cities: List[Tuple[float, float]],
+    path_locations: List[Tuple[float, float]],
     priority_map: Dict[Tuple[float, float], int],
     priority_to_color: Dict[int, Tuple[int, int, int]],
     x: int,
@@ -284,13 +285,13 @@ def draw_priority_bar(
     bar_height: int,
 ) -> None:
     """
-    Draw the best route's cities side by side on a horizontal bar (same width as charts),
-    colored by priority. Origin is not in path_cities.
+    Draw the best route's locations side by side on a horizontal bar (same width as charts),
+    colored by priority. Origin is not in path_locations.
     """
-    if not path_cities or width <= 0 or bar_height <= 0:
+    if not path_locations or width <= 0 or bar_height <= 0:
         return
-    n = len(path_cities)
-    for i, coord in enumerate(path_cities):
+    n = len(path_locations)
+    for i, coord in enumerate(path_locations):
         priority = priority_map.get(coord)
         if priority is None:
             continue
