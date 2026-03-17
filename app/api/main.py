@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
 
 from app.db.session import engine, async_session
 from app.db.base import Base
@@ -11,11 +12,19 @@ from app.api.routes.chat import router as chat_router
 from app.api.routes.deliveries import router as deliveries_router
 from app.api.routes.vehicles import router as vehicles_router
 
+# Importar todos os modelos para que Base.metadata conheça as tabelas
+import app.db.models  # noqa: F401
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        # Migração simples: adicionar coluna status em entregas se não existir
+        result = await conn.execute(text("PRAGMA table_info(entregas)"))
+        columns = [row[1] for row in result]
+        if "status" not in columns:
+            await conn.execute(text("ALTER TABLE entregas ADD COLUMN status TEXT NOT NULL DEFAULT 'ag. inicio'"))
     async with async_session() as db:
         await seed_insumos(db)
         await seed_veiculos(db)

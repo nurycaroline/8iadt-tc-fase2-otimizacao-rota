@@ -1,13 +1,27 @@
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.db.models import Veiculo, Entrega, Insumo
 from app.api.schemas.deliveries import EntregaCreate
 
 
 async def get_entregas(db: AsyncSession) -> list[Entrega]:
-    result = await db.execute(select(Entrega).order_by(Entrega.created_at.desc()))
+    result = await db.execute(
+        select(Entrega)
+        .options(selectinload(Entrega.rotas))
+        .order_by(Entrega.created_at.desc())
+    )
     return list(result.scalars().all())
+
+
+async def get_entrega(db: AsyncSession, entrega_id: int) -> Entrega | None:
+    result = await db.execute(
+        select(Entrega)
+        .options(selectinload(Entrega.rotas))
+        .where(Entrega.id == entrega_id)
+    )
+    return result.scalar_one_or_none()
 
 
 async def create_entrega(db: AsyncSession, entrega: EntregaCreate) -> Entrega | None:
@@ -31,3 +45,12 @@ async def create_entrega(db: AsyncSession, entrega: EntregaCreate) -> Entrega | 
     await db.commit()
     await db.refresh(db_entrega)
     return db_entrega
+
+
+async def delete_entrega(db: AsyncSession, entrega_id: int) -> bool:
+    entrega = await get_entrega(db, entrega_id)
+    if entrega is None:
+        return False
+    await db.delete(entrega)
+    await db.commit()
+    return True

@@ -33,6 +33,8 @@ def calculate_normalized_priority_fitness(
     Returns:
     float: Normalized score in [0, 1].
     """
+    if min_priority_fitness >= max_priority_fitness:
+        return 1.0  # All orderings are equivalent when priorities are uniform
     score = _positional_fitness(path_priorities)
     return normalize_or_clamp(score, min_priority_fitness, max_priority_fitness)
 
