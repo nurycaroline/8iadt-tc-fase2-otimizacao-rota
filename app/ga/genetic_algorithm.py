@@ -1,16 +1,16 @@
-import random
 import csv
+import random
 from typing import Dict, List, Tuple
 
 from app.ga.distance_matrix import DistanceMatrix
-from app.ga.operators.crossover import order_crossover
-from app.ga.operators.mutation import mutate
-from app.ga.operators.selection import select_random_top_parents, select_roulette_parents
 from app.ga.fitness import (
     calculate_distance,
     calculate_fitness,
     calculate_normalized_priority_fitness,
 )
+from app.ga.operators.crossover import order_crossover
+from app.ga.operators.mutation import mutate
+from app.ga.operators.selection import select_parents, select_random_top_parents
 from app.ga.population import generate_random_population
 
 default_problems = {
@@ -113,7 +113,7 @@ def process_generation(
     new_population: List[List[Tuple[float, float]]] = [population[0]]  # Keep the best individual: ELITISM
 
     while len(new_population) < population_size:
-        parent1, parent2 = select_roulette_parents(population, population_fitness)
+        parent1, parent2 = select_parents(population, population_fitness, "mixed")
 
         child1 = order_crossover(parent1, parent2)
         child1 = mutate(child1, mutation_probability)
@@ -184,6 +184,16 @@ def sort_population(population: List[List[Tuple[float, float]]], fitness: List[f
 
 
 if __name__ == '__main__':
+    manual_execution_warning = """
+    ** WARNING **
+
+    This entrypoint is not maintained and no longer reflects fitness priorities,
+    selection methods and operators implemented for the medical supplies delivery platform.
+
+    Change the code manually for custom experiments.
+    """
+    print(manual_execution_warning)
+
     N_CITIES = 10
     
     POPULATION_SIZE = 100
@@ -232,3 +242,5 @@ if __name__ == '__main__':
     
         print('generation: ', generation)
         population = new_population
+
+    print(manual_execution_warning)
