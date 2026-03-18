@@ -27,6 +27,7 @@ from app.ga.draw_functions import (
 )
 from app.ga.fitness import get_positional_fitness_limits
 from app.ga.genetic_algorithm import process_generation
+from app.ga.individual import Stop
 from app.ga.population import (
     generate_convex_hull_population,
     generate_hybrid_population,
@@ -61,16 +62,23 @@ csv_path = os.path.join(os.path.dirname(__file__), "..", "data", "data.csv")
 deliveries = get_deliveries_from_csv(csv_path)
 all_locations = [d[:2] for d in deliveries]
 
-# Separate origin (priority = -1), coordinates, and priorities
-origin_location = all_locations[0][:2]
-delivery_locations = [d for d in all_locations[1:]]
-priorities = [d[2] for d in deliveries]
+# Separate origin, delivery coordinates, and priorities
+origin_location = all_locations[0]
+delivery_locations = all_locations[1:]
+priorities = [d[2] for d in deliveries[1:]]
+
+# Build Stop objects with index-based IDs (no natural ID in the visualizer context)
+stops = [
+    Stop(id=str(idx), coord=coord, priority=priority)
+    for idx, (coord, priority) in enumerate(zip(delivery_locations, priorities))
+]
+routes = {0: stops}
 
 # Pre-calculate priority fitness bounds (once, used for all generations)
-min_priority_fitness, max_priority_fitness = get_positional_fitness_limits(priorities)
+priority_limits = {0: get_positional_fitness_limits(priorities)}
 
-# Priority lookup per coordinate (for path order -> priority list)
-priority_map = {coord: priority for coord, priority in zip(all_locations, priorities)}
+# Priority lookup per coordinate (used only for draw_priority_bar rendering)
+priority_map = {s.coord: s.priority for s in stops}
 
 # Priority -> color scale: RED (higher priority, lower number) to YELLOW (lower priority, higher number)
 unique_priority_levels = sorted(set(priorities))
@@ -96,41 +104,32 @@ def normalize_coordinates(locations, width, height, x_offset, node_radius):
     """
     if not locations:
         return []
-    
-    # Extract x (longitude) and y (latitude) values
+
     lons = [location[0] for location in locations]
     lats = [location[1] for location in locations]
-    
-    # Find min/max for normalization
+
     min_lon, max_lon = min(lons), max(lons)
     min_lat, max_lat = min(lats), max(lats)
-    
-    # Calculate scaling factors with padding
+
     lon_range = max_lon - min_lon if max_lon != min_lon else 1
     lat_range = max_lat - min_lat if max_lat != min_lat else 1
-    
-    # Available space (with margins for node radius)
+
     available_width = width - x_offset - 2 * node_radius
     available_height = height - 2 * node_radius
-    
-    # Scale to fit available space
+
     scale_x = available_width / lon_range
     scale_y = available_height / lat_range
-    
-    # Use uniform scaling to maintain aspect ratio
     scale = min(scale_x, scale_y)
-    
-    # Normalize coordinates to pixel space
+
     normalized = []
     for lon, lat in locations:
         x = int((lon - min_lon) * scale + x_offset + node_radius)
-        # Invert y-axis (screen coordinates go top-down)
         y = int((max_lat - lat) * scale + node_radius)
         normalized.append((x, y))
-    
+
     return normalized
 
-# Normalize both origin and regular locations
+# Normalize both origin and delivery locations
 all_locations_normalized = normalize_coordinates(
     [origin_location] + delivery_locations, WIDTH, HEIGHT, PLOT_X_OFFSET, NODE_RADIUS
 )
@@ -142,25 +141,17 @@ pygame.init()
 screen = pygame.display.set_mode((WIDTH, HEIGHT))
 pygame.display.set_caption("TSP Solver using Pygame")
 clock = pygame.time.Clock()
-generation_counter = itertools.count(start=1)  # Start the counter at 1
-
+generation_counter = itertools.count(start=1)
 
 # Create Initial Population
-
-# population = generate_random_population(delivery_locations, POPULATION_SIZE)
-# population = generate_convex_hull_population(
-#     delivery_locations, distance_matrix, POPULATION_SIZE
-# )
-# population = generate_nearest_neighbour_route(
-#     delivery_locations, distance_matrix, POPULATION_SIZE
-# )
-population = generate_hybrid_population(
-    delivery_locations, distance_matrix, POPULATION_SIZE
-)
+# population = generate_random_population(routes, POPULATION_SIZE)
+# population = generate_convex_hull_population(stops, distance_matrix, POPULATION_SIZE)
+# population = generate_nearest_neighbour_route(stops, distance_matrix, POPULATION_SIZE)
+population = generate_hybrid_population(stops, distance_matrix, POPULATION_SIZE)
 
 best_fitness_values: list[float] = []
-best_distance_values: list[float] = []  # best route distance in meters per generation
-best_priority_fitness_values: list[float] = []  # best priority fitness (0-1) per generation
+best_distance_values: list[float] = []
+best_priority_fitness_values: list[float] = []
 
 
 def draw_frame(show_second_best=True, paused=False):
@@ -178,10 +169,10 @@ def draw_frame(show_second_best=True, paused=False):
         y_label2="Priority fitness",
     )
 
-    best_solution = population[0]
+    best_solution = population[0].stops
     draw_priority_bar(
         screen,
-        best_solution,
+        [s.coord for s in best_solution],
         priority_map,
         priority_to_color,
         x=0,
@@ -192,19 +183,15 @@ def draw_frame(show_second_best=True, paused=False):
 
     draw_controls_info(screen, paused, show_second_best, y_position=CHART_HEIGHT_PX + 32)
 
-    # Map solutions to normalized coordinates for drawing
-    best_solution_normalized = [delivery_locations_normalized[delivery_locations.index(location)] for location in best_solution]
-    second_solution_normalized = [delivery_locations_normalized[delivery_locations.index(location)] for location in population[1]]
+    best_solution_normalized = [delivery_locations_normalized[delivery_locations.index(s.coord)] for s in best_solution]
+    second_solution_normalized = [delivery_locations_normalized[delivery_locations.index(s.coord)] for s in population[1].stops]
 
-    # Draw paths including origin connections
     if show_second_best:
         draw_paths_with_origin(screen, origin_location_normalized, second_solution_normalized, rgb_color=(128, 128, 128), width=1)
-    # Draw best solution afterwards so it's fully visible
     draw_shaded_paths_with_origin(screen, origin_location_normalized, best_solution_normalized, start_color=(94, 255, 0), end_color=(66, 135, 245), width=3)
-    
-    # Draw locations by priority (RED = highest, YELLOW = lowest); origin in BLUE
+
     draw_locations_with_colors(screen, delivery_locations_normalized, location_colors, NODE_RADIUS)
-    pygame.draw.circle(screen, BLUE, origin_location_normalized, NODE_RADIUS + 2)  # Origin slightly larger
+    pygame.draw.circle(screen, BLUE, origin_location_normalized, NODE_RADIUS + 2)
 
     pygame.display.flip()
 
@@ -229,15 +216,13 @@ while running:
                 should_redraw = True
 
     keys = pygame.key.get_pressed()
-    
+
     if not paused or keys[pygame.K_RIGHT]:
         population, best_fitness_values, best_distance_values, best_priority_fitness_values = process_generation(
             population=population,
-            origin_location=origin_location,
+            origin=origin_location,
             distance_matrix=distance_matrix,
-            priority_map=priority_map,
-            min_priority_fitness=min_priority_fitness,
-            max_priority_fitness=max_priority_fitness,
+            priority_limits=priority_limits,
             distance_weight=DISTANCE_WEIGHT,
             priority_weight=PRIORITY_WEIGHT,
             mutation_probability=MUTATION_PROBABILITY,
@@ -256,6 +241,5 @@ while running:
 
 # TODO: save the best individual in a file if it is better than the one saved.
 
-# exit software
 pygame.quit()
 sys.exit()

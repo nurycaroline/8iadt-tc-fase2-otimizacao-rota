@@ -11,6 +11,7 @@ from app.ga.fitness import (
     get_positional_fitness_limits,
 )
 from app.ga.genetic_algorithm import process_generation, sort_population
+from app.ga.individual import Individual, Stop
 from app.ga.population import generate_random_population
 
 # Parâmetros fixos do GA
@@ -31,7 +32,7 @@ class RotaResult:
 
     veiculo_id: int
     ranking: int
-    insumo_ids_ordenados: list[int]
+    insumo_ids_ordenados: list[str]
     coordenadas: list[list[float]]
     distancia_total_km: float
     prioridade_fitness: float
@@ -62,88 +63,87 @@ def distribute_insumos(
     return buckets
 
 
+def _build_routes(insumos_por_veiculo: dict[int, list[InsumoData]]) -> dict[int, list[Stop]]:
+    """Convert InsumoData assignments into Stop-keyed routes."""
+    return {
+        vid: [
+            Stop(id=str(insumo.id), coord=(insumo.latitude, insumo.longitude), priority=insumo.prioridade)
+            for insumo in insumos
+        ]
+        for vid, insumos in insumos_por_veiculo.items()
+        if insumos
+    }
+
+
 def run_optimization(
     insumos_por_veiculo: dict[int, list[InsumoData]],
     origin: Tuple[float, float] = ORIGIN,
 ) -> dict[int, list[RotaResult]]:
     """Executa o GA para cada veículo e retorna as 3 melhores rotas por veículo."""
-    results: dict[int, list[RotaResult]] = {}
+    routes = _build_routes(insumos_por_veiculo)
+    if not routes:
+        return {}
 
-    for veiculo_id, insumos in insumos_por_veiculo.items():
-        if not insumos:
-            continue
+    all_coords = [origin] + [s.coord for stops in routes.values() for s in stops]
+    distance_matrix = DistanceMatrix(all_coords, coordinate_type="gps")
 
-        cities = [(ins.latitude, ins.longitude) for ins in insumos]
-        priorities = [ins.prioridade for ins in insumos]
-        priority_map = {city: prio for city, prio in zip(cities, priorities)}
-        coord_to_insumo_id = {(ins.latitude, ins.longitude): ins.id for ins in insumos}
+    priority_limits: dict[int, tuple[float, float]] = {
+        vid: get_positional_fitness_limits([s.priority for s in stops])
+        for vid, stops in routes.items()
+    }
 
-        all_cities = [origin] + cities
-        distance_matrix = DistanceMatrix(all_cities, coordinate_type="gps")
+    population = generate_random_population(routes, POPULATION_SIZE)
+    best_fitness_values: list[float] = []
+    best_distance_values: list[float] = []
+    best_priority_fitness_values: list[float] = []
 
-        min_prio, max_prio = get_positional_fitness_limits(priorities)
-
-        population = generate_random_population(cities, POPULATION_SIZE)
-        best_fitness_values: list[float] = []
-        best_distance_values: list[float] = []
-        best_priority_fitness_values: list[float] = []
-
-        for _ in range(N_GENERATIONS):
-            population, best_fitness_values, best_distance_values, best_priority_fitness_values = (
-                process_generation(
-                    population=population,
-                    origin_city=origin,
-                    distance_matrix=distance_matrix,
-                    priority_map=priority_map,
-                    min_priority_fitness=min_prio,
-                    max_priority_fitness=max_prio,
-                    distance_weight=DISTANCE_WEIGHT,
-                    priority_weight=PRIORITY_WEIGHT,
-                    mutation_probability=MUTATION_PROBABILITY,
-                    population_size=POPULATION_SIZE,
-                    best_fitness_values=best_fitness_values,
-                    best_distance_values=best_distance_values,
-                    best_priority_fitness_values=best_priority_fitness_values,
-                )
-            )
-
-        # Ordenar população final por fitness antes de extrair top N
-        final_distances = [
-            calculate_distance(ind, origin, distance_matrix=distance_matrix)
-            for ind in population
-        ]
-        min_dist, max_dist = min(final_distances), max(final_distances)
-        final_fitness = [
-            calculate_fitness(
-                distance=dist,
-                path_priorities=[priority_map[coord] for coord in ind],
+    for _ in range(N_GENERATIONS):
+        population, best_fitness_values, best_distance_values, best_priority_fitness_values = (
+            process_generation(
+                population=population,
+                origin=origin,
+                distance_matrix=distance_matrix,
+                priority_limits=priority_limits,
                 distance_weight=DISTANCE_WEIGHT,
                 priority_weight=PRIORITY_WEIGHT,
-                min_distance=min_dist,
-                max_distance=max_dist,
-                min_priority_fitness=min_prio,
-                max_priority_fitness=max_prio,
+                mutation_probability=MUTATION_PROBABILITY,
+                population_size=POPULATION_SIZE,
+                best_fitness_values=best_fitness_values,
+                best_distance_values=best_distance_values,
+                best_priority_fitness_values=best_priority_fitness_values,
             )
-            for dist, ind in zip(final_distances, population)
-        ]
-        population, final_fitness = sort_population(population, final_fitness)
+        )
 
-        # Extrair top N indivíduos únicos
-        seen: set[tuple[Tuple[float, float], ...]] = set()
-        top_individuals: list[list[Tuple[float, float]]] = []
-        for individual in population:
-            key = tuple(individual)
-            if key not in seen:
-                seen.add(key)
-                top_individuals.append(individual)
-            if len(top_individuals) == TOP_N:
-                break
+    population = sort_population(population)
 
-        rotas: list[RotaResult] = []
-        for ranking, individual in enumerate(top_individuals, start=1):
-            dist = calculate_distance(individual, origin, distance_matrix=distance_matrix)
-            path_priorities = [priority_map[coord] for coord in individual]
+    seen: set[tuple] = set()
+    top_individuals: list[Individual] = []
+    for ind in population:
+        key = tuple(tuple(s.id for s in stops) for stops in ind.routes.values())
+        if key not in seen:
+            seen.add(key)
+            top_individuals.append(ind)
+        if len(top_individuals) == TOP_N:
+            break
+
+    results: dict[int, list[RotaResult]] = {}
+
+    for ranking, individual in enumerate(top_individuals, start=1):
+        for vid, stops in individual.routes.items():
+            route_coords = [s.coord for s in stops]
+            dist = calculate_distance(route_coords, origin, distance_matrix=distance_matrix)
+            path_priorities = [s.priority for s in stops]
+            min_prio, max_prio = priority_limits[vid]
             prio_fit = calculate_normalized_priority_fitness(path_priorities, min_prio, max_prio)
+
+            min_dist = min(
+                calculate_distance([s.coord for s in ind.routes[vid]], origin, distance_matrix=distance_matrix)
+                for ind in top_individuals
+            )
+            max_dist = max(
+                calculate_distance([s.coord for s in ind.routes[vid]], origin, distance_matrix=distance_matrix)
+                for ind in top_individuals
+            )
 
             fit = calculate_fitness(
                 distance=dist,
@@ -157,14 +157,14 @@ def run_optimization(
             )
 
             coordenadas = [[origin[0], origin[1]]]
-            insumo_ids_ordenados: list[int] = []
-            for coord in individual:
-                coordenadas.append([coord[0], coord[1]])
-                insumo_ids_ordenados.append(coord_to_insumo_id[coord])
+            insumo_ids_ordenados: list[str] = []
+            for stop in stops:
+                coordenadas.append([stop.coord[0], stop.coord[1]])
+                insumo_ids_ordenados.append(stop.id)
             coordenadas.append([origin[0], origin[1]])
 
-            rotas.append(RotaResult(
-                veiculo_id=veiculo_id,
+            results.setdefault(vid, []).append(RotaResult(
+                veiculo_id=vid,
                 ranking=ranking,
                 insumo_ids_ordenados=insumo_ids_ordenados,
                 coordenadas=coordenadas,
@@ -172,7 +172,5 @@ def run_optimization(
                 prioridade_fitness=round(prio_fit, 4),
                 fitness=round(fit, 4),
             ))
-
-        results[veiculo_id] = rotas
 
     return results
