@@ -1,6 +1,7 @@
 import os
-from fastapi import HTTPException
-import google.generativeai as genai
+import json
+from fastapi import HTTPException  # type: ignore
+import google.generativeai as genai  # type: ignore
 
 
 CONTEXTO_SISTEMA = (
@@ -19,27 +20,13 @@ INSTRUCOES = (
     "4. Sugira melhorias no processo se identificar padrões de atraso ou ineficiência."
 )
 
-CURRENT_DATA = {
-    "data_hoje": "2026-03-12",
-    "total_entregas": 15,
-    "entregas_prioritarias": 3,
-    "medicamento_mais_comum": "Insulina",
-    "ultima_entrega_prioritaria": {"endereco": "Rua X, 123", "medicamento": "Adrenalina"},
-    "rotas_otimizadas": [
-        {"veiculo": 1, "paradas": ["Hosp. Central", "UBS Norte", "Rua X, 123"], "distancia": "45km"}
-    ],
-    "economias": "Redução de 20% no tempo comparado à rota manual"
-}
-
-PROMPT = f"""
-{CONTEXTO_SISTEMA}
-
-DADOS ATUAIS:
-{CURRENT_DATA}
-
-INSTRUÇÕES:
-{INSTRUCOES}
-"""
+FORMATO_RESPOSTA = (
+    "A resposta deve SEMPRE terminar com estas seções (mesmo em respostas genéricas):\n"
+    "1) Período considerado: <texto com de DD/MM a DD/MM ou uma frase equivalente>\n"
+    "2) Base usada: <o que você usou do banco/entregas/rotas; inclua IDs e/ou o intervalo de datas>\n"
+    "Use os campos `periodo_considerado` e `base_usada` presentes no JSON de `DADOS DISPONÍVEIS NO SISTEMA` para preencher essas seções.\n"
+    "Se não houver dados suficientes no banco para o período solicitado, diga isso claramente na seção 'Base usada'."
+)
 
 
 class GeminiClient:
@@ -68,10 +55,18 @@ class GeminiClient:
         genai.configure(api_key=api_key)
         self._model = genai.GenerativeModel(model_name)
 
-    def generate_llm_response(self, user_input: str) -> str:
-        """Envia prompt à LLM com o contexto do sistema e retorna a resposta."""
+    def generate_llm_response(self, user_input: str, context: dict) -> str:
+        """Envia prompt à LLM com o contexto dinâmico e retorna a resposta."""
         try:
-            response = self._model.generate_content(f"{PROMPT}\n\nUsuário: {user_input}")
+            context_json = json.dumps(context, ensure_ascii=False)
+            prompt = (
+                f"{CONTEXTO_SISTEMA}\n\n"
+                f"DADOS DISPONÍVEIS NO SISTEMA (JSON):\n{context_json}\n\n"
+                f"INSTRUÇÕES:\n{INSTRUCOES}\n\n"
+                f"{FORMATO_RESPOSTA}\n\n"
+                f"Pergunta do usuário:\n{user_input}"
+            )
+            response = self._model.generate_content(prompt)
             return response.text
         except Exception as e:
             raise HTTPException(status_code=500, detail=str(e))

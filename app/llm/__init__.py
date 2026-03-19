@@ -12,6 +12,6 @@ class LLMService:
             self._client = GeminiClient()
         return self._client
 
-    def generate_llm_response(self, user_input: str) -> str:
+    def generate_llm_response(self, user_input: str, context: dict) -> str:
         """Gera uma resposta em linguagem natural para o input do usuário."""
-        return self._get_client().generate_llm_response(user_input)
+        return self._get_client().generate_llm_response(user_input, context)
