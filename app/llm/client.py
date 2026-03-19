@@ -50,11 +50,20 @@ class GeminiClient:
         model_name = os.getenv("GEMINI_MODEL")
 
         if not api_key or not model_name:
-            # Não deixe a app quebrar com TypeError; retorne erro claro
-            raise HTTPException(
-                status_code=500,
-                detail="LLM não configurado. Defina GEMINI_API_KEY e GEMINI_MODEL.",
-            )
+            # Se faltar configuração, devolve instruções claras no endpoint /chat.
+            # Isso será exibido na UI do chat.
+            lines: list[str] = []
+            if not api_key:
+                lines.append(
+                    "Uma chave de API da LLM não foi configurada. Certifique-se de que a variável de ambiente GEMINI_API_KEY está definida."
+                )
+            if not model_name:
+                lines.append(
+                    "O modelo da LLM não foi configurado. Certifique-se de que a variável de ambiente GEMINI_MODEL está definida."
+                )
+
+            detail = "\n\n".join(lines) if lines else "LLM não configurado."
+            raise HTTPException(status_code=500, detail=detail)
 
         genai.configure(api_key=api_key)
         self._model = genai.GenerativeModel(model_name)
