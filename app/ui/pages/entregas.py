@@ -253,7 +253,6 @@ else:
                         "Código": iid,
                         "Remédio": ins.get("remedio", "?"),
                         "Prioridade": ins.get("prioridade", "?"),
-                        "Dias p/ Entrega": ins.get("dias_para_entrega", "?"),
                         "Latitude": ins.get("latitude", "?"),
                         "Longitude": ins.get("longitude", "?"),
                     })

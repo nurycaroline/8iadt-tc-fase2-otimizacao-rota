@@ -139,7 +139,6 @@ Documentação interativa disponível em http://localhost:8000/docs (Swagger UI)
 | `latitude`          | float   | Latitude do ponto de entrega      |
 | `longitude`         | float   | Longitude do ponto de entrega     |
 | `remedio`           | string  | Nome do medicamento               |
-| `dias_para_entrega` | int     | Prazo em dias para entrega        |
 | `prioridade`        | int     | Nível de prioridade (1-3)         |
 
 O banco de dados é populado automaticamente com os pontos de entrega de `data/data.csv` no primeiro startup.

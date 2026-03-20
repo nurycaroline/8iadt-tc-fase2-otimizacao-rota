@@ -12,7 +12,7 @@ async def seed_insumos(db: AsyncSession) -> None:
     if result.scalars().first() is not None:
         return
 
-    csv_path = Path(__file__).resolve().parent.parent / "data" / "data.csv"
+    csv_path = Path(__file__).resolve().parent.parent.parent / "data" / "entregas.csv"
     with open(csv_path, newline="", encoding="utf-8") as f:
         reader = csv.DictReader(f)
         for row in reader:
@@ -20,7 +20,6 @@ async def seed_insumos(db: AsyncSession) -> None:
                 latitude=float(row["latitude"]),
                 longitude=float(row["longitude"]),
                 remedio=row["remedio"],
-                dias_para_entrega=int(row["dias_para_entrega"]),
                 prioridade=int(row["prioridade"]),
             )
             db.add(insumo)

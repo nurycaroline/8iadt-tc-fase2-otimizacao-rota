@@ -21,7 +21,7 @@ Projeto Python único com pacote principal `app/`:
 - Type hints em todas as funções
 - Docstrings em português para camadas de API, serviços e UI
 - Nomes de variáveis e funções em inglês
-- Termos de domínio em português: remédio, insumo, prioridade, dias_para_entrega
+- Termos de domínio em português: remédio, insumo, prioridade
 - Usar `Mapped` e `mapped_column` do SQLAlchemy (estilo moderno)
 - Pydantic v2 com `model_config` ao invés de `class Config`
 
@@ -31,7 +31,6 @@ Conjunto de pontos de entrega de medicamentos com os seguintes campos:
 - `latitude` (float) — coordenada geográfica
 - `longitude` (float) — coordenada geográfica
 - `remedio` (str) — nome do medicamento
-- `dias_para_entrega` (int) — prazo de entrega
 - `prioridade` (int) — nível de prioridade (1 = alta, 2 = média, 3 = baixa)
 
 O arquivo de dados fica em `data/data.csv`. Na primeira inicialização, o banco é populado automaticamente a partir desse CSV; também há o script `scripts/seed_data.py` para popular manualmente.
