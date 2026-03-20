@@ -1,32 +1,33 @@
 import random
 
-from app.ga.individual import Individual, Stop
+from app.ga.individual import Gene, Individual, Stop
 
 
-def _mutate_stops(stops: list[Stop], mutation_probability: float) -> list[Stop]:
-    # Check if mutation should occur or there are enough stops to mutate
-    if random.random() >= mutation_probability or len(stops) < 2:
-        return list(stops)
+def _mutate_genes(genes: list[Gene], mutation_probability: float) -> list[Gene]:
+    """Swap two random positions with the given probability.
 
-    mutated = list(stops)
-    # Select a random index (excluding the last index) for swapping
-    index = random.randint(0, len(stops) - 2)
-    # Swap the stops at the selected index and the next index
-    mutated[index], mutated[index + 1] = mutated[index + 1], mutated[index]
+    Uses non-adjacent random swap (rather than adjacent-only) so that in
+    a giant-tour chromosome a gene can jump across separator boundaries,
+    effectively reassigning stops between vehicles or changing route lengths.
+    """
+    if random.random() >= mutation_probability or len(genes) < 2:
+        return list(genes)
+
+    mutated = list(genes)
+    i, j = random.sample(range(len(genes)), 2)
+    mutated[i], mutated[j] = mutated[j], mutated[i]
     return mutated
 
 
 def mutate(individual: Individual, mutation_probability: float) -> Individual:
     """
-    Mutate an individual by swapping adjacent stops with a given probability.
+    Mutate an individual by swapping genes with a given probability.
 
     For multi-vehicle individuals, mutation is applied independently per vehicle route.
     Returns a new Individual with fitness=None.
-
-    # TODO: implement mutation_intensity to invert longer segments instead of adjacent swap.
     """
     mutated_routes = {
-        vid: _mutate_stops(stops, mutation_probability)
+        vid: _mutate_genes(stops, mutation_probability)
         for vid, stops in individual.routes.items()
     }
     return Individual(routes=mutated_routes)

@@ -134,7 +134,7 @@ if st.button("Criar rota", type="primary", disabled=st.session_state.get("_optim
         }
         st.session_state["_optimizing"] = True
         try:
-            with st.spinner("Executando algoritmo genético (1000 gerações por veículo)… Aguarde."):
+            with st.spinner("Executando NSGA-II… Aguarde."):
                 result = otimizar_entrega(payload)
             st.session_state["optimization_result"] = result
             st.session_state["_optimizing"] = False
@@ -163,7 +163,7 @@ if result:
             rota_labels = []
             for r in v_rotas_sorted:
                 star = "⭐ " if r["ranking"] == 1 else ""
-                label = f"{star}Rota {r['ranking']} — {r['distancia_total_km']:.1f} km — fitness: {r['fitness']:.4f}"
+                label = f"{star}Rota {r['ranking']} — {r['distancia_total_km']:.1f} km — penalidade prioridade: {r['prioridade_penalty']:.4f}"
                 rota_labels.append(label)
 
             selected_idx = st.radio(

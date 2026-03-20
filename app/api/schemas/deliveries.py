@@ -21,8 +21,7 @@ class RotaResponse(BaseModel):
     insumo_ids_ordenados: list[int]
     coordenadas: list[list[float]]
     distancia_total_km: float
-    prioridade_fitness: float
-    fitness: float
+    prioridade_penalty: float
 
     model_config = {"from_attributes": True}
 

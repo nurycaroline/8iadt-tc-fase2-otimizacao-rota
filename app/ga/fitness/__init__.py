@@ -4,6 +4,7 @@ from .distance import calculate_distance
 from .priority_penalty import (
     calculate_normalized_priority_fitness,
     get_positional_fitness_limits,
+    weighted_inversion_penalty,
 )
 
 
@@ -17,9 +18,7 @@ def calculate_fitness(
     min_priority_fitness: float,
     max_priority_fitness: float,
 ) -> float:
-    """
-    Combined fitness (lower is better): weighted sum of normalized distance and inverted priority score.
-    """
+    """Legacy weighted fitness. Kept for backward compat with genetic_algorithm.py."""
     norm_distance = normalize_or_clamp(distance, min_distance, max_distance)
     priority_score = calculate_normalized_priority_fitness(
         path_priorities, min_priority_fitness, max_priority_fitness
@@ -29,7 +28,9 @@ def calculate_fitness(
 
 __all__ = [
     "calculate_distance",
+    "weighted_inversion_penalty",
+    # Legacy (kept for backward compat, unused by NSGA-II)
+    "calculate_fitness",
     "calculate_normalized_priority_fitness",
     "get_positional_fitness_limits",
-    "calculate_fitness",
 ]

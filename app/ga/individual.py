@@ -1,11 +1,20 @@
 from dataclasses import dataclass, field
+from typing import Union
 
 
 @dataclass(frozen=True)
 class Stop:
-    id: str
+    id: int
     coord: tuple[float, float]
     priority: int
+
+
+@dataclass(frozen=True)
+class Separator:
+    index: int
+
+
+Gene = Union[Stop, Separator]
 
 
 @dataclass

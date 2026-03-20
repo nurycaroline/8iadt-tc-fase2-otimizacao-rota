@@ -14,7 +14,6 @@ class Rota(Base):
     insumo_ids_ordenados: Mapped[list[int]] = mapped_column(JSON, nullable=False)
     coordenadas: Mapped[list[list[float]]] = mapped_column(JSON, nullable=False)
     distancia_total_km: Mapped[float] = mapped_column(Float, nullable=False)
-    prioridade_fitness: Mapped[float] = mapped_column(Float, nullable=False)
-    fitness: Mapped[float] = mapped_column(Float, nullable=False)
+    prioridade_penalty: Mapped[float] = mapped_column(Float, nullable=False)
 
     entrega: Mapped["Entrega"] = relationship("Entrega", back_populates="rotas")

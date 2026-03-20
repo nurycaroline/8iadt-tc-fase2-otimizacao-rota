@@ -1,47 +1,40 @@
-"""Serviço de otimização de rotas usando algoritmo genético."""
+"""Route optimization service using NSGA-II with joint multi-vehicle giant-tour encoding."""
+
+from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Tuple
 
 from app.ga.distance_matrix import DistanceMatrix
-from app.ga.fitness import (
-    calculate_distance,
-    calculate_fitness,
-    calculate_normalized_priority_fitness,
-    get_positional_fitness_limits,
+from app.ga.fitness import calculate_distance, weighted_inversion_penalty
+from app.ga.individual import Stop
+from app.ga.nsga2 import NSGA2Config, Individual, evaluate, nsga2_generation
+from app.ga.nsga2.population import (
+    generate_hybrid,
+    generate_kmeans_convex_hull,
+    generate_kmeans_nearest_neighbor,
+    generate_random,
 )
-from app.ga.genetic_algorithm import process_generation, sort_population
-from app.ga.individual import Individual, Stop
-from app.ga.population import generate_random_population
+from app.ga.nsga2.sorting import fast_non_dominated_sort
 
-# Parâmetros fixos do GA
-POPULATION_SIZE = 180
-MUTATION_PROBABILITY = 0.5
-DISTANCE_WEIGHT = 0.3
-PRIORITY_WEIGHT = 0.7
-N_GENERATIONS = 1000
-TOP_N = 3
-
-# Origem fixa (primeira linha do data.csv)
 ORIGIN: Tuple[float, float] = (-23.5505, -46.6333)
 
 
 @dataclass
 class RotaResult:
-    """Resultado de uma rota otimizada para um veículo."""
+    """Optimized route result for one vehicle within a Pareto solution."""
 
     veiculo_id: int
     ranking: int
-    insumo_ids_ordenados: list[str]
+    insumo_ids_ordenados: list[int]
     coordenadas: list[list[float]]
     distancia_total_km: float
-    prioridade_fitness: float
-    fitness: float
+    prioridade_penalty: float
 
 
 @dataclass
 class InsumoData:
-    """Dados mínimos de um insumo para otimização."""
+    """Minimal supply data for optimization."""
 
     id: int
     latitude: float
@@ -49,128 +42,126 @@ class InsumoData:
     prioridade: int
 
 
-def distribute_insumos(
+def run_optimization(
     insumos: list[InsumoData],
     veiculo_ids: list[int],
-) -> dict[int, list[InsumoData]]:
-    """Distribui insumos entre veículos via round-robin por prioridade (alta primeiro)."""
-    sorted_insumos = sorted(insumos, key=lambda i: i.prioridade)
-    buckets: dict[int, list[InsumoData]] = {vid: [] for vid in veiculo_ids}
-    veiculo_cycle = list(veiculo_ids)
-    for idx, insumo in enumerate(sorted_insumos):
-        vid = veiculo_cycle[idx % len(veiculo_cycle)]
-        buckets[vid].append(insumo)
-    return buckets
-
-
-def _build_routes(insumos_por_veiculo: dict[int, list[InsumoData]]) -> dict[int, list[Stop]]:
-    """Convert InsumoData assignments into Stop-keyed routes."""
-    return {
-        vid: [
-            Stop(id=str(insumo.id), coord=(insumo.latitude, insumo.longitude), priority=insumo.prioridade)
-            for insumo in insumos
-        ]
-        for vid, insumos in insumos_por_veiculo.items()
-        if insumos
-    }
-
-
-def run_optimization(
-    insumos_por_veiculo: dict[int, list[InsumoData]],
     origin: Tuple[float, float] = ORIGIN,
-) -> dict[int, list[RotaResult]]:
-    """Executa o GA para cada veículo e retorna as 3 melhores rotas por veículo."""
-    routes = _build_routes(insumos_por_veiculo)
-    if not routes:
-        return {}
+    config: NSGA2Config | None = None,
+) -> list[dict[int, RotaResult]]:
+    """
+    Run a single joint NSGA-II optimization across all vehicles.
 
-    all_coords = [origin] + [s.coord for stops in routes.values() for s in stops]
+    Returns a list of Pareto-optimal solutions (up to config.top_n_results).
+    Each solution is a dict mapping vehicle_id -> RotaResult.
+    """
+    if config is None:
+        config = NSGA2Config()
+
+    if not insumos:
+        return []
+
+    n_vehicles = len(veiculo_ids)
+
+    stops = [
+        Stop(
+            id=ins.id,
+            coord=(ins.latitude, ins.longitude),
+            priority=ins.prioridade,
+        )
+        for ins in insumos
+    ]
+
+    all_coords = [origin] + [s.coord for s in stops]
     distance_matrix = DistanceMatrix(all_coords, coordinate_type="gps")
 
-    priority_limits: dict[int, tuple[float, float]] = {
-        vid: get_positional_fitness_limits([s.priority for s in stops])
-        for vid, stops in routes.items()
-    }
-
-    population = generate_random_population(routes, POPULATION_SIZE)
-    best_fitness_values: list[float] = []
-    best_distance_values: list[float] = []
-    best_priority_fitness_values: list[float] = []
-
-    for _ in range(N_GENERATIONS):
-        population, best_fitness_values, best_distance_values, best_priority_fitness_values = (
-            process_generation(
-                population=population,
-                origin=origin,
-                distance_matrix=distance_matrix,
-                priority_limits=priority_limits,
-                distance_weight=DISTANCE_WEIGHT,
-                priority_weight=PRIORITY_WEIGHT,
-                mutation_probability=MUTATION_PROBABILITY,
-                population_size=POPULATION_SIZE,
-                best_fitness_values=best_fitness_values,
-                best_distance_values=best_distance_values,
-                best_priority_fitness_values=best_priority_fitness_values,
+    # --- Initial population ---------------------------------------------------
+    match config.population_strategy:
+        case "random":
+            population = generate_random(stops, n_vehicles, config.population_size)
+        case "kmeans_hull":
+            population = generate_kmeans_convex_hull(
+                stops, n_vehicles, distance_matrix, config.population_size
             )
-        )
+        case "kmeans_nn":
+            population = generate_kmeans_nearest_neighbor(
+                stops, n_vehicles, distance_matrix, config.population_size
+            )
+        case "hybrid":
+            population = generate_hybrid(
+                stops,
+                n_vehicles,
+                distance_matrix,
+                config.population_size,
+                random_rate=config.hybrid_random_rate,
+                kmeans_nn_rate=config.hybrid_kmeans_nn_rate,
+                kmeans_hull_rate=config.hybrid_kmeans_hull_rate,
+            )
 
-    population = sort_population(population)
-
-    seen: set[tuple] = set()
-    top_individuals: list[Individual] = []
+    # Evaluate initial population
     for ind in population:
-        key = tuple(tuple(s.id for s in stops) for stops in ind.routes.values())
+        evaluate(ind, origin, distance_matrix)
+
+    # --- NSGA-II generations --------------------------------------------------
+    for gen in range(config.n_generations):
+        population = nsga2_generation(population, origin, distance_matrix, config, gen)
+
+    # --- Extract Pareto front (rank 0) ----------------------------------------
+    fronts = fast_non_dominated_sort(population)
+    front_0 = fronts[0] if fronts else []
+    front_0.sort(key=lambda ind: ind.total_distance)
+
+    # Deduplicate and pick top N
+    seen: set[tuple] = set()
+    unique: list[Individual] = []
+    for ind in front_0:
+        key = tuple(g.id if isinstance(g, Stop) else f"SEP{g.index}" for g in ind.chromosome)
         if key not in seen:
             seen.add(key)
-            top_individuals.append(ind)
-        if len(top_individuals) == TOP_N:
+            unique.append(ind)
+        if len(unique) == config.top_n_results:
             break
 
-    results: dict[int, list[RotaResult]] = {}
+    # --- Build results --------------------------------------------------------
+    results: list[dict[int, RotaResult]] = []
 
-    for ranking, individual in enumerate(top_individuals, start=1):
-        for vid, stops in individual.routes.items():
-            route_coords = [s.coord for s in stops]
+    for ranking, individual in enumerate(unique, start=1):
+        routes = individual.decode_routes()
+        solution: dict[int, RotaResult] = {}
+
+        for vehicle_idx, route in enumerate(routes):
+            vid = veiculo_ids[vehicle_idx] if vehicle_idx < len(veiculo_ids) else vehicle_idx
+
+            if not route:
+                solution[vid] = RotaResult(
+                    veiculo_id=vid,
+                    ranking=ranking,
+                    insumo_ids_ordenados=[],
+                    coordenadas=[[origin[0], origin[1]], [origin[0], origin[1]]],
+                    distancia_total_km=0.0,
+                    prioridade_penalty=0.0,
+                )
+                continue
+
+            route_coords = [s.coord for s in route]
             dist = calculate_distance(route_coords, origin, distance_matrix=distance_matrix)
-            path_priorities = [s.priority for s in stops]
-            min_prio, max_prio = priority_limits[vid]
-            prio_fit = calculate_normalized_priority_fitness(path_priorities, min_prio, max_prio)
+            penalty = weighted_inversion_penalty([s.priority for s in route])
 
-            min_dist = min(
-                calculate_distance([s.coord for s in ind.routes[vid]], origin, distance_matrix=distance_matrix)
-                for ind in top_individuals
-            )
-            max_dist = max(
-                calculate_distance([s.coord for s in ind.routes[vid]], origin, distance_matrix=distance_matrix)
-                for ind in top_individuals
-            )
-
-            fit = calculate_fitness(
-                distance=dist,
-                path_priorities=path_priorities,
-                distance_weight=DISTANCE_WEIGHT,
-                priority_weight=PRIORITY_WEIGHT,
-                min_distance=min_dist,
-                max_distance=max_dist,
-                min_priority_fitness=min_prio,
-                max_priority_fitness=max_prio,
-            )
-
-            coordenadas = [[origin[0], origin[1]]]
-            insumo_ids_ordenados: list[str] = []
-            for stop in stops:
+            coordenadas: list[list[float]] = [[origin[0], origin[1]]]
+            insumo_ids: list[int] = []
+            for stop in route:
                 coordenadas.append([stop.coord[0], stop.coord[1]])
-                insumo_ids_ordenados.append(stop.id)
+                insumo_ids.append(stop.id)
             coordenadas.append([origin[0], origin[1]])
 
-            results.setdefault(vid, []).append(RotaResult(
+            solution[vid] = RotaResult(
                 veiculo_id=vid,
                 ranking=ranking,
-                insumo_ids_ordenados=insumo_ids_ordenados,
+                insumo_ids_ordenados=insumo_ids,
                 coordenadas=coordenadas,
                 distancia_total_km=round(dist / 1000, 2),
-                prioridade_fitness=round(prio_fit, 4),
-                fitness=round(fit, 4),
-            ))
+                prioridade_penalty=round(penalty, 4),
+            )
+
+        results.append(solution)
 
     return results

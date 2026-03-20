@@ -1,35 +1,30 @@
 import random
 
-from app.ga.individual import Individual, Stop
+from app.ga.individual import Gene, Individual, Stop
 
 
-def _order_crossover_stops(sequence1: list[Stop], sequence2: list[Stop]) -> list[Stop]:
+def _order_crossover_stops(sequence1: list[Gene], sequence2: list[Gene]) -> list[Gene]:
     """
-    Apply order crossover (OX) to a single sequence of stops.
-    
-    Preserves the relative order of stops from sequence2 while maintaining
-    the positions of a subsequence from sequence1.
+    Apply order crossover (OX) to a flat sequence of genes (Stop | Separator).
+
+    Preserves the relative order of genes from sequence2 while maintaining
+    the positions of a sub-segment from sequence1.
     """
     length = len(sequence1)
-    # Select a random segment from sequence1 to preserve
     start = random.randint(0, length - 1)
     end = random.randint(start + 1, length)
 
-    # Extract the segment from sequence1
     preserved_segment = sequence1[start:end]
-    # Get remaining stops from sequence2 that are not in the segment
-    remaining = [s for s in sequence2 if s not in preserved_segment]
+    preserved_set = set(preserved_segment)
+    remaining = [g for g in sequence2 if g not in preserved_set]
 
-    # Initialize result with placeholders
-    result: list[Stop] = [None] * length  # type: ignore[list-item]
-    # Place the preserved segment at its original positions
+    result: list[Gene] = [None] * length  # type: ignore[list-item]
     for i in range(start, end):
         result[i] = preserved_segment[i - start]
 
-    # Fill remaining positions with stops from sequence2, maintaining their order
     fill_positions = [i for i in range(length) if i < start or i >= end]
-    for pos, stop in zip(fill_positions, remaining):
-        result[pos] = stop
+    for pos, gene in zip(fill_positions, remaining):
+        result[pos] = gene
 
     return result
 
