@@ -1,3 +1,5 @@
+import app.core.env  # noqa: F401 — load .env before app.* imports (session, LLM, etc.)
+
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
