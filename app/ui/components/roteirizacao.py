@@ -219,7 +219,10 @@ def render_solution_visualization(
             f"{placa}: {roteiro['distancia_total_m'] / 1000:.1f} km, "
             f"penal. {roteiro['prioridade_penalty']:.0f}"
         )
-    st.caption(" · ".join(cap_parts))
+    st.markdown(
+        f"<p style='font-size: 1.1rem;'><strong>{' · '.join(cap_parts)}</strong></p>",
+        unsafe_allow_html=True,
+    )
 
     deck = _build_map_multi_roteiros(detail, roteiros_sel, insumo_map)
     st.pydeck_chart(deck, key=deck_key)
