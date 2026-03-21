@@ -113,7 +113,7 @@ def _vehicle_multiselect(
     vids_sorted: list[int],
     veiculo_map: dict[int, dict],
 ) -> list[int]:
-    """Multi-select vehicles for map/table; empty options or selection yield []."""
+    """Seleciona múltiplos veículos em pills para mapa/tabela."""
     sk = f"roteirizacao_vehs_{context_key}_sol{sol_idx}"
     valid = set(vids_sorted)
     if not vids_sorted:
@@ -123,14 +123,15 @@ def _vehicle_multiselect(
         placa = veiculo_map.get(vid, {}).get("placa", f"ID {vid}")
         return f"{placa} · #{vid}"
 
-    picked = st.multiselect(
+    picked = st.pills(
         "Veículos no mapa",
         options=vids_sorted,
         default=list(vids_sorted),
+        selection_mode="multi",
         format_func=_label,
         key=sk,
     )
-    return sorted(v for v in picked if v in valid)
+    return sorted(v for v in (picked or []) if v in valid)
 
 
 def render_solution_visualization(
@@ -152,21 +153,38 @@ def render_solution_visualization(
     solucoes_sorted = sorted(solucoes, key=lambda s: s["ranking"])
 
     def _sol_label(s: dict) -> str:
+        """Label com emoji indicativo do objetivo_destaque."""
         d = s.get("objetivo_destaque")
-        extra = f" [{d}]" if d else ""
-        return f"Solução {s['ranking']}{extra}"
+        emoji_map = {
+            "distancia": "📏",
+            "prioridade": "🚨",
+            "equilibrada": "⚖️",
+        }
+        objetivo_label_map = {
+            "distancia": "Distância",
+            "prioridade": "Prioridade",
+            "equilibrada": "Equilibrada",
+        }
+        emoji = emoji_map.get(d, "📍")
+        objetivo_label = objetivo_label_map.get(d, "")
+        suffix = f" - {objetivo_label}" if objetivo_label else ""
+        return f"{emoji} Solução {s['ranking']}{suffix}"
 
-    sol_idx = st.selectbox(
-        "Solução",
-        range(len(solucoes_sorted)),
-        format_func=lambda i: _sol_label(solucoes_sorted[i]),
+    labels = [_sol_label(solucoes_sorted[i]) for i in range(len(solucoes_sorted))]
+    default_label = labels[0] if labels else None
+    selected_label = st.pills(
+        "Melhores soluções",
+        options=labels,
+        default=default_label,
         key=f"roteirizacao_sol_{context_key}",
     )
+    sol_idx = labels.index(selected_label) if selected_label in labels else 0
     sol = solucoes_sorted[sol_idx]
-    st.caption(
-        f"Fitness distância: {sol['fitness_distancia']:.2f} m · "
-        f"Fitness prioridade: {sol['fitness_prioridade']:.4f}"
-    )
+
+    with st.container(border=True):
+        mc1, mc2 = st.columns(2)
+        mc1.metric("📏 Fitness Distância", f"{sol['fitness_distancia']:.2f} m")
+        mc2.metric("⚡ Penalidade de Prioridade", f"{sol['fitness_prioridade']:.0f}")
 
     rotas_by_veiculo: dict[int, list[dict]] = {}
     for r in sol.get("roteiros") or []:
@@ -198,8 +216,8 @@ def render_solution_visualization(
         roteiros_sel.append(roteiro)
         placa = veiculo_map.get(vid, {}).get("placa", str(vid))
         cap_parts.append(
-            f"{placa}: {roteiro['distancia_total_km']:.1f} km, "
-            f"penal. {roteiro['prioridade_penalty']:.4f}"
+            f"{placa}: {roteiro['distancia_total_m']:.1f} m, "
+            f"penal. {roteiro['prioridade_penalty']:.0f}"
         )
     st.caption(" · ".join(cap_parts))
 

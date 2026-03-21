@@ -112,7 +112,8 @@ else:
             except requests.RequestException as exc:
                 st.error(f"Erro ao carregar detalhe: {exc}")
                 detail = {}
-            _render_rotas_expanded(riz["id"], detail, insumo_map, veiculo_map)
+            with st.container(border=True):
+                _render_rotas_expanded(riz["id"], detail, insumo_map, veiculo_map)
 
         if st.session_state.get(f"confirm_del_{riz['id']}"):
             st.warning(f"Tem certeza que deseja excluir a roteirização #{riz['id']}?")
