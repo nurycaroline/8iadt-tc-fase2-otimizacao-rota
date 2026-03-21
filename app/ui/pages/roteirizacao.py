@@ -7,6 +7,7 @@ import streamlit as st
 from app.ui.components.roteirizacao import render_solution_visualization
 
 BACKEND_URL = os.environ.get("BACKEND_URL", "http://localhost:8000")
+st.session_state["_active_page"] = "roteirizacao"
 
 
 def get_roteirizacoes() -> list[dict]:

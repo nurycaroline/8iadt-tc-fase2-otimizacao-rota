@@ -7,6 +7,12 @@ from app.ui.components.roteirizacao import render_solution_visualization
 
 BACKEND_URL = os.environ.get("BACKEND_URL", "http://localhost:8000")
 
+previous_page = st.session_state.get("_active_page")
+st.session_state["_active_page"] = "rota"
+if previous_page != "rota":
+    st.session_state.pop("optimization_result", None)
+    st.session_state.pop("_optimizing", None)
+
 
 @st.cache_data(show_spinner="Carregando veículos…")
 def get_veiculos() -> list[dict]:

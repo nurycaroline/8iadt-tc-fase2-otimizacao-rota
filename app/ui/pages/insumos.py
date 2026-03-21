@@ -5,6 +5,7 @@ import requests
 import streamlit as st
 
 BACKEND_URL = os.environ.get("BACKEND_URL", "http://localhost:8000")
+st.session_state["_active_page"] = "insumos"
 
 
 @st.cache_data(show_spinner="Carregando insumos…")
