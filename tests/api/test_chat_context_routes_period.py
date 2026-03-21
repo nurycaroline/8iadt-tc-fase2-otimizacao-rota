@@ -2,15 +2,13 @@ import os
 import tempfile
 import unittest
 from datetime import datetime, date
-from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.api.routes import chat as chat_routes
 from app.db.base import Base
-from app.db.models import Entrega, Insumo, Rota, Veiculo
+from app.db.models import Insumo, Parada, Roteiro, Roteirizacao, Solucao, Veiculo
 
 
 class TestChatContextRoutesPeriod(unittest.IsolatedAsyncioTestCase):
@@ -25,7 +23,6 @@ class TestChatContextRoutesPeriod(unittest.IsolatedAsyncioTestCase):
 
         self.Session = sessionmaker(self.engine, class_=AsyncSession, expire_on_commit=False)
 
-        # Seed minimal necessário para o contexto de "rotas em período".
         async with self.Session() as session:
             v1 = Veiculo(
                 id=1,
@@ -45,66 +42,93 @@ class TestChatContextRoutesPeriod(unittest.IsolatedAsyncioTestCase):
             )
             session.add_all([v1, v2])
 
-            i1 = Insumo(id=1, latitude=-23.55, longitude=-46.63, remedio="Paracetamol", dias_para_entrega=5, prioridade=1)
-            i2 = Insumo(id=2, latitude=-23.56, longitude=-46.64, remedio="Ibuprofeno", dias_para_entrega=5, prioridade=2)
+            i1 = Insumo(id=1, latitude=-23.55, longitude=-46.63, remedio="Paracetamol", prioridade=1)
+            i2 = Insumo(id=2, latitude=-23.56, longitude=-46.64, remedio="Ibuprofeno", prioridade=2)
             session.add_all([i1, i2])
 
-            # Entrega dentro do período (18/03 local => 2026-03-18 03:00 UTC naive).
-            e1 = Entrega(
+            riz1 = Roteirizacao(
                 id=1,
+                status="concluida",
+                origem_lat=-23.5505,
+                origem_lon=-46.6333,
+                config_algoritmo={},
                 veiculo_ids=[1, 2],
                 insumo_ids=[1, 2],
-                status="ag. inicio",
-                created_at=datetime(2026, 3, 18, 4, 0, 0),  # dentro do range
+                created_at=datetime(2026, 3, 18, 4, 0, 0),
             )
-            # Entrega fora do período.
-            e2 = Entrega(
+            riz2 = Roteirizacao(
                 id=2,
+                status="concluida",
+                origem_lat=-23.5505,
+                origem_lon=-46.6333,
+                config_algoritmo={},
                 veiculo_ids=[1],
                 insumo_ids=[1],
-                status="ag. inicio",
                 created_at=datetime(2026, 3, 16, 4, 0, 0),
             )
-            session.add_all([e1, e2])
+            session.add_all([riz1, riz2])
             await session.commit()
 
-            # Rotas: para o mesmo (entrega_id=1, veiculo_id=1), ranking 1 e 2.
-            # Esperado: o contexto deve retornar apenas a ranking 1 para o veículo filtrado.
-            r1 = Rota(
-                id=1,
-                entrega_id=1,
-                veiculo_id=1,
+            sol_rank1 = Solucao(
+                roteirizacao_id=1,
+                fitness_distancia=100.0,
+                fitness_prioridade=0.1,
                 ranking=1,
-                insumo_ids_ordenados=[1, 2],
-                coordenadas=[[-46.63, -23.55], [-46.64, -23.56], [-46.63, -23.55]],
+                objetivo_destaque="distancia",
+            )
+            session.add(sol_rank1)
+            await session.flush()
+
+            roteiro_v1 = Roteiro(
+                solucao_id=sol_rank1.id,
+                veiculo_id=1,
                 distancia_total_km=10.5,
-                prioridade_fitness=0.2,
-                fitness=0.1,
+                prioridade_penalty=0.2,
             )
-            r2 = Rota(
-                id=2,
-                entrega_id=1,
-                veiculo_id=1,
-                ranking=2,
-                insumo_ids_ordenados=[2, 1],
-                coordenadas=[[-46.64, -23.56], [-46.63, -23.55], [-46.64, -23.56]],
-                distancia_total_km=11.0,
-                prioridade_fitness=0.3,
-                fitness=0.2,
+            session.add(roteiro_v1)
+            await session.flush()
+            session.add_all(
+                [
+                    Parada(roteiro_id=roteiro_v1.id, insumo_id=1, sequencia=1),
+                    Parada(roteiro_id=roteiro_v1.id, insumo_id=2, sequencia=2),
+                ]
             )
-            # Rota do outro veículo (vai existir no período, mas o filtro do teste é veiculo_id=1).
-            r3 = Rota(
-                id=3,
-                entrega_id=1,
+
+            roteiro_v2 = Roteiro(
+                solucao_id=sol_rank1.id,
                 veiculo_id=2,
-                ranking=1,
-                insumo_ids_ordenados=[1],
-                coordenadas=[[-46.63, -23.55], [-46.63, -23.55]],
                 distancia_total_km=5.0,
-                prioridade_fitness=0.1,
-                fitness=0.05,
+                prioridade_penalty=0.1,
             )
-            session.add_all([r1, r2, r3])
+            session.add(roteiro_v2)
+            await session.flush()
+            session.add(Parada(roteiro_id=roteiro_v2.id, insumo_id=1, sequencia=1))
+
+            sol_rank2 = Solucao(
+                roteirizacao_id=1,
+                fitness_distancia=110.0,
+                fitness_prioridade=0.15,
+                ranking=2,
+                objetivo_destaque=None,
+            )
+            session.add(sol_rank2)
+            await session.flush()
+
+            roteiro_v1_r2 = Roteiro(
+                solucao_id=sol_rank2.id,
+                veiculo_id=1,
+                distancia_total_km=11.0,
+                prioridade_penalty=0.3,
+            )
+            session.add(roteiro_v1_r2)
+            await session.flush()
+            session.add_all(
+                [
+                    Parada(roteiro_id=roteiro_v1_r2.id, insumo_id=2, sequencia=1),
+                    Parada(roteiro_id=roteiro_v1_r2.id, insumo_id=1, sequencia=2),
+                ]
+            )
+
             await session.commit()
 
     async def asyncTearDown(self) -> None:
@@ -115,8 +139,6 @@ class TestChatContextRoutesPeriod(unittest.IsolatedAsyncioTestCase):
             pass
 
     async def test_context_filters_by_vehicle_and_period(self) -> None:
-        tz = ZoneInfo("America/Sao_Paulo")
-        # Período "hoje" local = 18/03/2026.
         p = chat_routes._period_from_local_dates(
             start_local=date(2026, 3, 18),
             end_local=date(2026, 3, 18),
@@ -133,14 +155,13 @@ class TestChatContextRoutesPeriod(unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertEqual(ctx["tipo_resposta"], "rotas_periodo")
-        # Somente entrega e1 dentro do período.
         self.assertEqual(len(ctx["rotas"]), 1)
         self.assertEqual(ctx["rotas"][0]["entrega"]["id"], 1)
 
         rotas_top = ctx["rotas"][0]["rotas_top"]
         self.assertEqual(len(rotas_top), 1)
         self.assertEqual(rotas_top[0]["veiculo_id"], 1)
-        self.assertEqual(rotas_top[0]["ranking"], 1)  # top ranking
+        self.assertEqual(rotas_top[0]["ranking"], 1)
 
         paradas = rotas_top[0]["paradas"]
         self.assertEqual(len(paradas), 2)
@@ -150,4 +171,3 @@ class TestChatContextRoutesPeriod(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
-

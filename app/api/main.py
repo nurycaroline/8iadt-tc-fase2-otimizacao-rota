@@ -8,8 +8,6 @@ from app.core.logging import setup_logging
 
 setup_logging()
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import text
-
 from app.db.session import engine, async_session
 from app.db.base import Base
 from app.db.seed import seed_insumos, seed_veiculos
@@ -26,11 +24,6 @@ import app.db.models  # noqa: F401
 async def lifespan(app: FastAPI):
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
-        # Migração simples: adicionar coluna status em entregas se não existir
-        result = await conn.execute(text("PRAGMA table_info(entregas)"))
-        columns = [row[1] for row in result]
-        if "status" not in columns:
-            await conn.execute(text("ALTER TABLE entregas ADD COLUMN status TEXT NOT NULL DEFAULT 'ag. inicio'"))
     async with async_session() as db:
         await seed_insumos(db)
         await seed_veiculos(db)

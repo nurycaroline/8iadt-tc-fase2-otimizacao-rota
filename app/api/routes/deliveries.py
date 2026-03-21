@@ -3,115 +3,107 @@ from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_db
-from app.db.repositories import entrega_repo
-from app.db.repositories import rota_repo
+from app.api.schemas.deliveries import (
+    RoteirizacaoCreate,
+    RoteirizacaoResponse,
+    RoteirizacaoSummaryResponse,
+)
+from app.db.models import Parada, Roteiro, Roteirizacao, Solucao
+from app.db.repositories import roteirizacao_repo
 from app.db.repositories.insumo_repo import get_insumos
 from app.db.repositories.veiculo_repo import get_veiculos
-from app.db.models import Entrega, Rota
-from app.api.schemas.deliveries import (
-    EntregaCreate,
-    EntregaResponse,
-    OtimizacaoResponse,
-    RotaResponse,
-)
+from app.ga.nsga2.config import NSGA2Config
 from app.services.optimization import (
+    ORIGIN,
     InsumoData,
     run_optimization,
 )
 
-router = APIRouter(prefix="/entregas", tags=["entregas"])
+router = APIRouter(prefix="/roteirizacoes", tags=["roteirizacoes"])
 
 
-@router.get("/", response_model=list[EntregaResponse])
-async def list_entregas(db: AsyncSession = Depends(get_db)):
-    return await entrega_repo.get_entregas(db)
+@router.get("/", response_model=list[RoteirizacaoSummaryResponse])
+async def list_roteirizacoes(db: AsyncSession = Depends(get_db)):
+    return await roteirizacao_repo.get_roteirizacoes(db)
 
 
-@router.post("/", response_model=EntregaResponse, status_code=201)
-async def create_entrega(entrega: EntregaCreate, db: AsyncSession = Depends(get_db)):
-    created = await entrega_repo.create_entrega(db, entrega)
-    if created is None:
-        raise HTTPException(status_code=404, detail="Veículo ou insumo não encontrado")
-    return created
+@router.get("/{roteirizacao_id}", response_model=RoteirizacaoResponse)
+async def get_roteirizacao(roteirizacao_id: int, db: AsyncSession = Depends(get_db)):
+    r = await roteirizacao_repo.get_roteirizacao(db, roteirizacao_id)
+    if r is None:
+        raise HTTPException(status_code=404, detail="Roteirização não encontrada")
+    return r
 
 
-@router.post("/otimizar", response_model=OtimizacaoResponse)
-async def otimizar_entrega(entrega: EntregaCreate, db: AsyncSession = Depends(get_db)):
-    """Cria entrega, roda NSGA-II joint multi-vehicle optimization."""
-    # Validar veículos
+@router.post("/otimizar", response_model=RoteirizacaoResponse)
+async def otimizar_roteirizacao(body: RoteirizacaoCreate, db: AsyncSession = Depends(get_db)):
     all_veiculos = await get_veiculos(db)
     veiculo_map = {v.id: v for v in all_veiculos}
-    for vid in entrega.veiculo_ids:
+    for vid in body.veiculo_ids:
         if vid not in veiculo_map:
             raise HTTPException(status_code=404, detail=f"Veículo {vid} não encontrado")
 
-    # Validar e carregar insumos
     all_insumos = await get_insumos(db)
     insumo_map = {i.id: i for i in all_insumos}
     insumo_data_list: list[InsumoData] = []
-    for iid in entrega.insumo_ids:
+    for iid in body.insumo_ids:
         ins = insumo_map.get(iid)
         if ins is None:
             raise HTTPException(status_code=404, detail=f"Insumo {iid} não encontrado")
-        insumo_data_list.append(InsumoData(
-            id=ins.id,
-            latitude=ins.latitude,
-            longitude=ins.longitude,
-            prioridade=ins.prioridade,
-        ))
+        insumo_data_list.append(
+            InsumoData(
+                id=ins.id,
+                latitude=ins.latitude,
+                longitude=ins.longitude,
+                prioridade=ins.prioridade,
+            )
+        )
 
-    # Run joint NSGA-II optimization (synchronous — CPU-bound)
-    pareto_solutions = run_optimization(insumo_data_list, entrega.veiculo_ids)
+    config = NSGA2Config()
+    pareto = run_optimization(insumo_data_list, body.veiculo_ids, origin=ORIGIN, config=config)
 
-    # Criar entrega
-    db_entrega = Entrega(
-        veiculo_ids=entrega.veiculo_ids,
-        insumo_ids=entrega.insumo_ids,
-        status="ag. inicio",
+    roteirizacao = Roteirizacao(
+        status="executando",
+        origem_lat=ORIGIN[0],
+        origem_lon=ORIGIN[1],
+        config_algoritmo=config.to_dict(),
+        veiculo_ids=body.veiculo_ids,
+        insumo_ids=body.insumo_ids,
     )
-    db.add(db_entrega)
-    await db.flush()
 
-    # Persistir rotas from all Pareto solutions
-    db_rotas: list[Rota] = []
-    for solution in pareto_solutions:
-        for vid, rr in solution.items():
-            db_rotas.append(Rota(
-                entrega_id=db_entrega.id,
+    for sr in pareto:
+        sol = Solucao(
+            fitness_distancia=sr.fitness_distancia,
+            fitness_prioridade=sr.fitness_prioridade,
+            ranking=sr.ranking,
+            objetivo_destaque=sr.objetivo_destaque,
+        )
+        for rr in sr.roteiros:
+            rot = Roteiro(
                 veiculo_id=rr.veiculo_id,
-                ranking=rr.ranking,
-                insumo_ids_ordenados=rr.insumo_ids_ordenados,
-                coordenadas=rr.coordenadas,
                 distancia_total_km=rr.distancia_total_km,
                 prioridade_penalty=rr.prioridade_penalty,
-            ))
+            )
+            for pr in rr.paradas:
+                rot.paradas.append(Parada(insumo_id=pr.insumo_id, sequencia=pr.sequencia))
+            sol.roteiros.append(rot)
+        roteirizacao.solucoes.append(sol)
 
-    db.add_all(db_rotas)
+    db.add(roteirizacao)
     await db.commit()
-    await db.refresh(db_entrega, attribute_names=["rotas"])
-    for r in db_rotas:
-        await db.refresh(r)
+    roteirizacao.status = "concluida"
+    await db.commit()
+    await db.refresh(roteirizacao)
 
-    return OtimizacaoResponse(
-        entrega=db_entrega,
-        rotas=db_rotas,
-    )
-
-
-@router.get("/{entrega_id}/rotas", response_model=list[RotaResponse])
-async def get_rotas_entrega(entrega_id: int, db: AsyncSession = Depends(get_db)):
-    """Retorna rotas persistidas de uma entrega."""
-    entrega = await entrega_repo.get_entrega(db, entrega_id)
-    if entrega is None:
-        raise HTTPException(status_code=404, detail="Entrega não encontrada")
-    rotas = await rota_repo.get_rotas_by_entrega(db, entrega_id)
-    return rotas
+    full = await roteirizacao_repo.get_roteirizacao(db, roteirizacao.id)
+    if full is None:
+        raise HTTPException(status_code=500, detail="Falha ao recarregar roteirização")
+    return full
 
 
-@router.delete("/{entrega_id}", status_code=204)
-async def delete_entrega(entrega_id: int, db: AsyncSession = Depends(get_db)):
-    """Remove uma entrega e suas rotas associadas."""
-    deleted = await entrega_repo.delete_entrega(db, entrega_id)
+@router.delete("/{roteirizacao_id}", status_code=204)
+async def delete_roteirizacao(roteirizacao_id: int, db: AsyncSession = Depends(get_db)):
+    deleted = await roteirizacao_repo.delete_roteirizacao(db, roteirizacao_id)
     if not deleted:
-        raise HTTPException(status_code=404, detail="Entrega não encontrada")
+        raise HTTPException(status_code=404, detail="Roteirização não encontrada")
     return Response(status_code=204)

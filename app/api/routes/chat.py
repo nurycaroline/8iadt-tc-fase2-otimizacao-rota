@@ -6,10 +6,11 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends  # type: ignore
 from sqlalchemy import select  # type: ignore
 from sqlalchemy.ext.asyncio import AsyncSession  # type: ignore
+from sqlalchemy.orm import selectinload  # type: ignore
 
 from app.api.dependencies import get_db
 from app.api.schemas.chat import ChatRequest, ChatResponse
-from app.db.models import Entrega, Insumo, Rota, Veiculo
+from app.db.models import Insumo, Roteiro, Roteirizacao, Solucao, Veiculo
 from app.llm import LLMService
 
 router = APIRouter(prefix="/chat", tags=["chat"])
@@ -170,31 +171,71 @@ def _parse_period(lowered: str) -> Period:
 
 
 def _parse_entrega_id(lowered: str) -> int | None:
+    """Interpreta ID de roteirização a partir de texto do usuário (ex.: entrega #1)."""
     m = re.search(r"entrega\s*#?\s*(\d+)", lowered)
     if not m:
         return None
     return int(m.group(1))
 
 
-async def _get_latest_entrega(db: AsyncSession) -> Entrega | None:
-    stmt = select(Entrega).order_by(Entrega.created_at.desc()).limit(1)
+async def _get_latest_roteirizacao(db: AsyncSession) -> Roteirizacao | None:
+    stmt = select(Roteirizacao).order_by(Roteirizacao.created_at.desc()).limit(1)
     res = await db.execute(stmt)
     return res.scalars().first()
 
 
-async def _get_entrega_by_id(db: AsyncSession, entrega_id: int) -> Entrega | None:
-    stmt = select(Entrega).where(Entrega.id == entrega_id)
+async def _get_roteirizacao_by_id(db: AsyncSession, roteirizacao_id: int) -> Roteirizacao | None:
+    stmt = select(Roteirizacao).where(Roteirizacao.id == roteirizacao_id)
     res = await db.execute(stmt)
     return res.scalars().first()
 
 
-def _top_rank_per_entrega_vehicle(rotas: list[Rota]) -> list[Rota]:
-    top_by_key: dict[tuple[int, int], Rota] = {}
-    for r in rotas:
-        key = (r.entrega_id, r.veiculo_id)
-        if key not in top_by_key or r.ranking < top_by_key[key].ranking:
-            top_by_key[key] = r
-    return list(top_by_key.values())
+async def _get_solucao_ranking_one(
+    db: AsyncSession, roteirizacao_id: int
+) -> Solucao | None:
+    stmt = (
+        select(Solucao)
+        .where(Solucao.roteirizacao_id == roteirizacao_id, Solucao.ranking == 1)
+        .options(selectinload(Solucao.roteiros).selectinload(Roteiro.paradas))
+    )
+    res = await db.execute(stmt)
+    return res.scalar_one_or_none()
+
+
+async def _batch_solucoes_ranking_one(
+    db: AsyncSession, roteirizacao_ids: list[int]
+) -> dict[int, Solucao]:
+    if not roteirizacao_ids:
+        return {}
+    stmt = (
+        select(Solucao)
+        .where(
+            Solucao.roteirizacao_id.in_(roteirizacao_ids),
+            Solucao.ranking == 1,
+        )
+        .options(selectinload(Solucao.roteiros).selectinload(Roteiro.paradas))
+    )
+    res = await db.execute(stmt)
+    solucoes = list(res.scalars().all())
+    return {s.roteirizacao_id: s for s in solucoes}
+
+
+def _paradas_payload_for_roteiro(rot: Roteiro, insumo_map: dict[int, Insumo]) -> list[dict]:
+    ordered = sorted(rot.paradas, key=lambda p: p.sequencia)
+    out: list[dict] = []
+    for p in ordered:
+        ins = insumo_map.get(p.insumo_id)
+        out.append(
+            {
+                "ordem": p.sequencia,
+                "insumo_id": p.insumo_id,
+                "remedio": ins.remedio if ins else None,
+                "prioridade": ins.prioridade if ins else None,
+                "latitude": ins.latitude if ins else None,
+                "longitude": ins.longitude if ins else None,
+            }
+        )
+    return out
 
 
 async def _build_chat_context(db: AsyncSession, user_input: str, lowered: str) -> dict:
@@ -204,33 +245,32 @@ async def _build_chat_context(db: AsyncSession, user_input: str, lowered: str) -
     is_routes_query = _is_routes_query_request(lowered)
     is_my_routes = _is_my_routes_request(lowered)
 
-    # Instruções para motoristas sem entrega: última Entrega, ranking 1 por veículo.
+    # Instruções para motoristas: última roteirização, solução ranking 1.
     if is_driver_instructions and entrega_id is None:
-        latest = await _get_latest_entrega(db)
+        latest = await _get_latest_roteirizacao(db)
         if latest is None:
             return {
                 "tipo_resposta": "instrucoes_motoristas",
-                "periodo_considerado": {"label": "Sem dados de entregas no banco"},
-                "base_usada": {"entrega_id": None},
+                "periodo_considerado": {"label": "Sem dados de roteirizações no banco"},
+                "base_usada": {"roteirizacao_id": None},
                 "entregas": [],
-                "observacoes": "Nenhuma entrega foi criada ainda.",
+                "observacoes": "Nenhuma roteirização foi criada ainda.",
             }
-        return await _context_for_entrega_driver(db, latest)
+        return await _context_for_roteirizacao_driver(db, latest)
 
-    # Entrega específica
+    # Roteirização específica (texto do usuário ainda pode dizer "entrega #N")
     if entrega_id is not None:
-        entrega = await _get_entrega_by_id(db, entrega_id)
-        if entrega is None:
+        riz = await _get_roteirizacao_by_id(db, entrega_id)
+        if riz is None:
             return {
                 "tipo_resposta": "entrega_especifica",
-                "periodo_considerado": {"label": f"Entrega #{entrega_id}"},
-                "base_usada": {"entrega_id": entrega_id, "status": "não encontrada"},
+                "periodo_considerado": {"label": f"Roteirização #{entrega_id}"},
+                "base_usada": {"roteirizacao_id": entrega_id, "status": "não encontrada"},
                 "entregas": [],
             }
-        # Para "instruções para motoristas" a base é a própria entrega com ranking 1 por veículo.
         if is_driver_instructions:
-            return await _context_for_entrega_driver(db, entrega)
-        return await _context_for_entrega_summary(db, entrega)
+            return await _context_for_roteirizacao_driver(db, riz)
+        return await _context_for_roteirizacao_summary(db, riz)
 
     # Relatórios
     if is_report:
@@ -301,16 +341,16 @@ async def _build_chat_context(db: AsyncSession, user_input: str, lowered: str) -
             filtro_explicito={"veiculo_ids": veiculo_ids_final, "placa": placa},
         )
 
-    # Caso geral: última Entrega e, se houver, top ranking 1 por veículo.
-    latest = await _get_latest_entrega(db)
+    # Caso geral: última roteirização, solução ranking 1.
+    latest = await _get_latest_roteirizacao(db)
     if latest is None:
         return {
             "tipo_resposta": "pergunta_geral",
-            "periodo_considerado": {"label": "Sem dados de entregas no banco"},
-            "base_usada": {"entrega_id": None},
+            "periodo_considerado": {"label": "Sem dados de roteirizações no banco"},
+            "base_usada": {"roteirizacao_id": None},
             "entregas": [],
         }
-    return await _context_for_entrega_summary(db, latest)
+    return await _context_for_roteirizacao_summary(db, latest)
 
 
 def _is_routes_query_request(lowered: str) -> bool:
@@ -420,16 +460,18 @@ async def _context_for_routes_in_period(
     veiculo_ids: list[int] | None,
     filtro_explicito: dict | None = None,
 ) -> dict:
-    # Lista rotas top por veículo (ranking 1) para todas as entregas encontradas no período.
-    stmt_entregas = (
-        select(Entrega)
-        .where(Entrega.created_at >= period.start_utc_naive, Entrega.created_at <= period.end_utc_naive)
-        .order_by(Entrega.created_at.desc())
+    stmt_riz = (
+        select(Roteirizacao)
+        .where(
+            Roteirizacao.created_at >= period.start_utc_naive,
+            Roteirizacao.created_at <= period.end_utc_naive,
+        )
+        .order_by(Roteirizacao.created_at.desc())
         .limit(entrega_limit)
     )
-    entregas = list((await db.execute(stmt_entregas)).scalars().all())
+    roteirizacoes = list((await db.execute(stmt_riz)).scalars().all())
 
-    if not entregas:
+    if not roteirizacoes:
         return {
             "tipo_resposta": "rotas_periodo",
             "periodo_considerado": {"label": period.label},
@@ -441,21 +483,21 @@ async def _context_for_routes_in_period(
             "filtro_explicito": filtro_explicito,
         }
 
-    entrega_ids = [e.id for e in entregas]
-    stmt_rotas = select(Rota).where(Rota.entrega_id.in_(entrega_ids))
-    if veiculo_ids:
-        stmt_rotas = stmt_rotas.where(Rota.veiculo_id.in_(veiculo_ids))
-    rotas = list((await db.execute(stmt_rotas)).scalars().all())
+    riz_ids = [r.id for r in roteirizacoes]
+    sol_by_riz = await _batch_solucoes_ranking_one(db, riz_ids)
 
-    # Top ranking 1 por (entrega_id, veiculo_id)
-    top_rotas = _top_rank_per_entrega_vehicle(rotas)
-
-    # Coleta IDs de insumos para enriquecer com nomes/prioridade.
     insumo_ids: set[int] = set()
     veiculo_ids_used: set[int] = set()
-    for r in top_rotas:
-        insumo_ids.update(r.insumo_ids_ordenados)
-        veiculo_ids_used.add(r.veiculo_id)
+    for riz in roteirizacoes:
+        sol = sol_by_riz.get(riz.id)
+        if not sol:
+            continue
+        for rot in sol.roteiros:
+            if veiculo_ids and rot.veiculo_id not in veiculo_ids:
+                continue
+            veiculo_ids_used.add(rot.veiculo_id)
+            for p in rot.paradas:
+                insumo_ids.add(p.insumo_id)
 
     stmt_veiculos = select(Veiculo).where(Veiculo.id.in_(list(veiculo_ids_used)))
     veiculos = list((await db.execute(stmt_veiculos)).scalars().all()) if veiculo_ids_used else []
@@ -465,48 +507,39 @@ async def _context_for_routes_in_period(
     insumos = list((await db.execute(stmt_insumos)).scalars().all()) if insumo_ids else []
     insumo_map = {i.id: i for i in insumos}
 
-    # Organiza rotas por entrega.
-    rotas_por_entrega: dict[int, list[dict]] = {}
-    for r in top_rotas:
-        insumo_paradas: list[dict] = []
-        for order, iid in enumerate(r.insumo_ids_ordenados, start=1):
-            ins = insumo_map.get(iid)
-            insumo_paradas.append(
+    rotas_por_riz: dict[int, list[dict]] = {}
+    for riz in roteirizacoes:
+        sol = sol_by_riz.get(riz.id)
+        if not sol:
+            continue
+        for rot in sol.roteiros:
+            if veiculo_ids and rot.veiculo_id not in veiculo_ids:
+                continue
+            v = veiculo_map.get(rot.veiculo_id)
+            rotas_por_riz.setdefault(riz.id, []).append(
                 {
-                    "ordem": order,
-                    "insumo_id": iid,
-                    "remedio": ins.remedio if ins else None,
-                    "prioridade": ins.prioridade if ins else None,
-                    "latitude": ins.latitude if ins else None,
-                    "longitude": ins.longitude if ins else None,
+                    "veiculo_id": rot.veiculo_id,
+                    "placa": v.placa if v else None,
+                    "ranking": sol.ranking,
+                    "distancia_total_km": rot.distancia_total_km,
+                    "fitness": sol.fitness_distancia,
+                    "prioridade_fitness": sol.fitness_prioridade,
+                    "prioridade_penalty_roteiro": rot.prioridade_penalty,
+                    "velocidade_media_kmh": v.velocidade_media_kmh if v else None,
+                    "paradas": _paradas_payload_for_roteiro(rot, insumo_map),
                 }
             )
 
-        v = veiculo_map.get(r.veiculo_id)
-        rotas_por_entrega.setdefault(r.entrega_id, []).append(
-            {
-                "veiculo_id": r.veiculo_id,
-                "placa": v.placa if v else None,
-                "ranking": r.ranking,
-                "distancia_total_km": r.distancia_total_km,
-                "fitness": r.fitness,
-                "prioridade_fitness": r.prioridade_fitness,
-                "velocidade_media_kmh": v.velocidade_media_kmh if v else None,
-                "paradas": insumo_paradas,
-            }
-        )
-
-    # Mantém ordem das entregas pelo created_at desc.
     rotas_enriquecidas = []
-    for e in entregas:
+    for riz in roteirizacoes:
         rotas_enriquecidas.append(
             {
                 "entrega": {
-                    "id": e.id,
-                    "status": e.status,
-                    "created_at": e.created_at.isoformat(),
+                    "id": riz.id,
+                    "status": riz.status,
+                    "created_at": riz.created_at.isoformat(),
                 },
-                "rotas_top": sorted(rotas_por_entrega.get(e.id, []), key=lambda x: x["veiculo_id"]),
+                "rotas_top": sorted(rotas_por_riz.get(riz.id, []), key=lambda x: x["veiculo_id"]),
             }
         )
 
@@ -514,34 +547,31 @@ async def _context_for_routes_in_period(
         "tipo_resposta": "rotas_periodo",
         "periodo_considerado": {"label": period.label},
         "base_usada": {
-            "entregas_encontradas": len(entregas),
+            "entregas_encontradas": len(roteirizacoes),
             "intervalo_utc": (period.start_utc_naive.isoformat(), period.end_utc_naive.isoformat()),
-            "rotas_usadas": "ranking 1 por veículo (top route por entrega)",
-            "entrega_ids": entrega_ids,
+            "rotas_usadas": "solução ranking 1 por roteirização",
+            "entrega_ids": riz_ids,
             "filtro_explicito": filtro_explicito,
         },
         "rotas": rotas_enriquecidas,
     }
 
 
-async def _context_for_entrega_driver(db: AsyncSession, entrega: Entrega) -> dict:
-    # Busca rotas da entrega e top ranking 1 por veículo.
-    stmt_rotas = select(Rota).where(Rota.entrega_id == entrega.id)
-    rotas = list((await db.execute(stmt_rotas)).scalars().all())
-    if not rotas:
+async def _context_for_roteirizacao_driver(db: AsyncSession, riz: Roteirizacao) -> dict:
+    sol = await _get_solucao_ranking_one(db, riz.id)
+    if not sol or not sol.roteiros:
         return {
             "tipo_resposta": "instrucoes_motoristas",
-            "periodo_considerado": {"label": f"Entrega #{entrega.id} (sem rotas)"},
-            "base_usada": {"entrega_id": entrega.id, "rotas_encontradas": 0},
+            "periodo_considerado": {"label": f"Roteirização #{riz.id} (sem rotas)"},
+            "base_usada": {"roteirizacao_id": riz.id, "rotas_encontradas": 0},
             "entregas": [],
         }
 
-    top_rotas = _top_rank_per_entrega_vehicle(rotas)
-    veiculo_ids = sorted({r.veiculo_id for r in top_rotas})
-    # IDs de insumos envolvidos nas rotas top.
+    veiculo_ids = sorted({r.veiculo_id for r in sol.roteiros})
     insumo_ids: set[int] = set()
-    for r in top_rotas:
-        insumo_ids.update(r.insumo_ids_ordenados)
+    for rot in sol.roteiros:
+        for p in rot.paradas:
+            insumo_ids.add(p.insumo_id)
 
     stmt_veiculos = select(Veiculo).where(Veiculo.id.in_(veiculo_ids))
     veiculos = list((await db.execute(stmt_veiculos)).scalars().all())
@@ -555,116 +585,119 @@ async def _context_for_entrega_driver(db: AsyncSession, entrega: Entrega) -> dic
     insumo_map = {i.id: i for i in insumos}
 
     stops_by_vehicle: list[dict] = []
-    for r in sorted(top_rotas, key=lambda x: x.veiculo_id):
-        stops = []
-        for order, iid in enumerate(r.insumo_ids_ordenados, start=1):
-            ins = insumo_map.get(iid)
-            stops.append(
-                {
-                    "ordem": order,
-                    "insumo_id": iid,
-                    "remedio": ins.remedio if ins else None,
-                    "prioridade": ins.prioridade if ins else None,
-                    "latitude": ins.latitude if ins else None,
-                    "longitude": ins.longitude if ins else None,
-                }
-            )
-
-        v = veiculo_map.get(r.veiculo_id)
+    for rot in sorted(sol.roteiros, key=lambda x: x.veiculo_id):
+        v = veiculo_map.get(rot.veiculo_id)
         stops_by_vehicle.append(
             {
-                "entrega_id": entrega.id,
-                "veiculo_id": r.veiculo_id,
+                "entrega_id": riz.id,
+                "veiculo_id": rot.veiculo_id,
                 "placa": v.placa if v else None,
-                "ranking": r.ranking,
-                "distancia_total_km": r.distancia_total_km,
-                "fitness": r.fitness,
-                "prioridade_fitness": r.prioridade_fitness,
+                "ranking": sol.ranking,
+                "distancia_total_km": rot.distancia_total_km,
+                "fitness": sol.fitness_distancia,
+                "prioridade_fitness": sol.fitness_prioridade,
+                "prioridade_penalty_roteiro": rot.prioridade_penalty,
                 "velocidade_media_kmh": v.velocidade_media_kmh if v else None,
-                "paradas": stops,
+                "paradas": _paradas_payload_for_roteiro(rot, insumo_map),
             }
         )
 
     return {
         "tipo_resposta": "instrucoes_motoristas",
         "periodo_considerado": {
-            "label": f"Entrega #{entrega.id} (created_at: {entrega.created_at:%d/%m/%Y})"
+            "label": f"Roteirização #{riz.id} (created_at: {riz.created_at:%d/%m/%Y})"
         },
-        "base_usada": {"entrega_id": entrega.id, "rotas_usadas": "ranking 1 por veículo"},
+        "base_usada": {"roteirizacao_id": riz.id, "rotas_usadas": "solução ranking 1"},
         "entregas": [stops_by_vehicle],
     }
 
 
-async def _context_for_entrega_summary(db: AsyncSession, entrega: Entrega) -> dict:
-    stmt_rotas = select(Rota).where(Rota.entrega_id == entrega.id)
-    rotas = list((await db.execute(stmt_rotas)).scalars().all())
-    top_rotas = _top_rank_per_entrega_vehicle(rotas) if rotas else []
+async def _context_for_roteirizacao_summary(db: AsyncSession, riz: Roteirizacao) -> dict:
+    sol = await _get_solucao_ranking_one(db, riz.id)
+    rotas_top: list[dict] = []
+    if sol:
+        for rot in sorted(sol.roteiros, key=lambda x: x.veiculo_id):
+            ordered = sorted(rot.paradas, key=lambda p: p.sequencia)
+            rotas_top.append(
+                {
+                    "veiculo_id": rot.veiculo_id,
+                    "ranking": sol.ranking,
+                    "distancia_total_km": rot.distancia_total_km,
+                    "fitness": sol.fitness_distancia,
+                    "prioridade_fitness": sol.fitness_prioridade,
+                    "prioridade_penalty_roteiro": rot.prioridade_penalty,
+                    "insumo_ids_ordenados": [p.insumo_id for p in ordered],
+                }
+            )
 
     return {
         "tipo_resposta": "entrega_resumo",
-        "periodo_considerado": {"label": f"Entrega #{entrega.id} (created_at: {entrega.created_at:%d/%m/%Y})"},
-        "base_usada": {"entrega_id": entrega.id, "rotas_usadas": "ranking 1 por veículo"},
+        "periodo_considerado": {"label": f"Roteirização #{riz.id} (created_at: {riz.created_at:%d/%m/%Y})"},
+        "base_usada": {"roteirizacao_id": riz.id, "rotas_usadas": "solução ranking 1"},
         "entrega": {
-            "id": entrega.id,
-            "status": entrega.status,
-            "created_at": entrega.created_at.isoformat(),
+            "id": riz.id,
+            "status": riz.status,
+            "created_at": riz.created_at.isoformat(),
         },
-        "rotas_top": [
-            {
-                "veiculo_id": r.veiculo_id,
-                "ranking": r.ranking,
-                "distancia_total_km": r.distancia_total_km,
-                "fitness": r.fitness,
-                "prioridade_fitness": r.prioridade_fitness,
-                "insumo_ids_ordenados": r.insumo_ids_ordenados,
-            }
-            for r in sorted(top_rotas, key=lambda x: x.veiculo_id)
-        ],
+        "rotas_top": rotas_top,
     }
 
 
 async def _context_for_week(db: AsyncSession, period: Period, entrega_limit: int) -> dict:
-    stmt_entregas = (
-        select(Entrega)
-        .where(Entrega.created_at >= period.start_utc_naive, Entrega.created_at <= period.end_utc_naive)
-        .order_by(Entrega.created_at.desc())
+    stmt_riz = (
+        select(Roteirizacao)
+        .where(
+            Roteirizacao.created_at >= period.start_utc_naive,
+            Roteirizacao.created_at <= period.end_utc_naive,
+        )
+        .order_by(Roteirizacao.created_at.desc())
         .limit(entrega_limit)
     )
-    entregas = list((await db.execute(stmt_entregas)).scalars().all())
+    roteirizacoes = list((await db.execute(stmt_riz)).scalars().all())
 
-    if not entregas:
+    if not roteirizacoes:
         return {
             "periodo_considerado": {"label": period.label},
             "base_usada": {"entregas_encontradas": 0, "intervalo": (period.start_utc_naive.isoformat(), period.end_utc_naive.isoformat())},
             "metricas": {},
         }
 
-    entrega_ids = [e.id for e in entregas]
-    stmt_rotas = select(Rota).where(Rota.entrega_id.in_(entrega_ids))
-    rotas = list((await db.execute(stmt_rotas)).scalars().all())
-    top_rotas = _top_rank_per_entrega_vehicle(rotas) if rotas else []
+    riz_ids = [r.id for r in roteirizacoes]
+    sol_by_riz = await _batch_solucoes_ranking_one(db, riz_ids)
 
-    if not top_rotas:
+    dist_rows: list[float] = []
+    fit_rows: list[float] = []
+    prio_rows: list[float] = []
+    for riz in roteirizacoes:
+        sol = sol_by_riz.get(riz.id)
+        if not sol:
+            continue
+        for rot in sol.roteiros:
+            dist_rows.append(rot.distancia_total_km)
+            fit_rows.append(sol.fitness_distancia)
+            prio_rows.append(sol.fitness_prioridade)
+
+    if not dist_rows:
         return {
             "periodo_considerado": {"label": period.label},
-            "base_usada": {"entregas_encontradas": len(entregas), "rotas_usadas": "ranking 1 por veículo (nenhuma)"},
+            "base_usada": {"entregas_encontradas": len(roteirizacoes), "rotas_usadas": "solução ranking 1 (nenhuma rota)"},
             "metricas": {},
         }
 
-    avg_dist = sum(r.distancia_total_km for r in top_rotas) / len(top_rotas)
-    avg_fitness = sum(r.fitness for r in top_rotas) / len(top_rotas)
-    avg_prio_fit = sum(r.prioridade_fitness for r in top_rotas) / len(top_rotas)
+    avg_dist = sum(dist_rows) / len(dist_rows)
+    avg_fitness = sum(fit_rows) / len(fit_rows)
+    avg_prio_fit = sum(prio_rows) / len(prio_rows)
 
     return {
         "periodo_considerado": {"label": period.label},
         "base_usada": {
-            "entregas_encontradas": len(entregas),
-            "entrega_ids": entrega_ids,
-            "rotas_usadas": "ranking 1 por veículo",
+            "entregas_encontradas": len(roteirizacoes),
+            "entrega_ids": riz_ids,
+            "rotas_usadas": "solução ranking 1",
         },
         "metricas": {
-            "qtd_entregas": len(entregas),
-            "qtd_rotas_top": len(top_rotas),
+            "qtd_entregas": len(roteirizacoes),
+            "qtd_rotas_top": len(dist_rows),
             "distancia_media_km_top": round(avg_dist, 2),
             "fitness_medio_top": round(avg_fitness, 4),
             "prioridade_fitness_medio_top": round(avg_prio_fit, 4),
@@ -673,60 +706,64 @@ async def _context_for_week(db: AsyncSession, period: Period, entrega_limit: int
 
 
 async def _context_for_daily(db: AsyncSession, period: Period, entrega_limit: int) -> dict:
-    stmt_entregas = (
-        select(Entrega)
-        .where(Entrega.created_at >= period.start_utc_naive, Entrega.created_at <= period.end_utc_naive)
-        .order_by(Entrega.created_at.desc())
+    stmt_riz = (
+        select(Roteirizacao)
+        .where(
+            Roteirizacao.created_at >= period.start_utc_naive,
+            Roteirizacao.created_at <= period.end_utc_naive,
+        )
+        .order_by(Roteirizacao.created_at.desc())
         .limit(entrega_limit)
     )
-    entregas = list((await db.execute(stmt_entregas)).scalars().all())
+    roteirizacoes = list((await db.execute(stmt_riz)).scalars().all())
 
     tz = ZoneInfo("America/Sao_Paulo")
 
-    if not entregas:
+    if not roteirizacoes:
         return {
             "periodo_considerado": {"label": period.label},
             "base_usada": {"entregas_encontradas": 0},
             "metricas_diarias": [],
         }
 
-    # Mapeia entrega_id -> data local (dd/mm).
-    entrega_id_to_local_date: dict[int, date] = {}
-    for e in entregas:
-        dt_local = e.created_at.replace(tzinfo=timezone.utc).astimezone(tz)
-        entrega_id_to_local_date[e.id] = dt_local.date()
+    riz_id_to_local_date: dict[int, date] = {}
+    for riz in roteirizacoes:
+        dt_local = riz.created_at.replace(tzinfo=timezone.utc).astimezone(tz)
+        riz_id_to_local_date[riz.id] = dt_local.date()
 
-    entrega_ids = list(entrega_id_to_local_date.keys())
-    rotas = list((await db.execute(select(Rota).where(Rota.entrega_id.in_(entrega_ids)))).scalars().all())
-    top_rotas = _top_rank_per_entrega_vehicle(rotas) if rotas else []
+    riz_ids = list(riz_id_to_local_date.keys())
+    sol_by_riz = await _batch_solucoes_ranking_one(db, riz_ids)
 
-    # Agrupa por data local.
-    agg: dict[date, list[Rota]] = {}
-    for r in top_rotas:
-        d = entrega_id_to_local_date.get(r.entrega_id)
-        if d is not None:
-            agg.setdefault(d, []).append(r)
+    agg: dict[date, list[float]] = {}
+    for riz in roteirizacoes:
+        sol = sol_by_riz.get(riz.id)
+        if not sol:
+            continue
+        d = riz_id_to_local_date.get(riz.id)
+        if d is None:
+            continue
+        for rot in sol.roteiros:
+            agg.setdefault(d, []).append(rot.distancia_total_km)
 
-    # Gera lista do período (7 dias).
     start_local_date = period.start_utc_naive.replace(tzinfo=timezone.utc).astimezone(tz).date()
     metricas_diarias = []
     for i in range(7):
         d = start_local_date + timedelta(days=i)
-        rotas_dia = agg.get(d, [])
-        if not rotas_dia:
+        dists_dia = agg.get(d, [])
+        if not dists_dia:
             metricas_diarias.append({"data": d.strftime("%d/%m"), "qtd_rotas_top": 0})
         else:
-            avg_dist = sum(r.distancia_total_km for r in rotas_dia) / len(rotas_dia)
+            avg_dist = sum(dists_dia) / len(dists_dia)
             metricas_diarias.append(
                 {
                     "data": d.strftime("%d/%m"),
-                    "qtd_rotas_top": len(rotas_dia),
+                    "qtd_rotas_top": len(dists_dia),
                     "distancia_media_km_top": round(avg_dist, 2),
                 }
             )
 
     return {
         "periodo_considerado": {"label": period.label},
-        "base_usada": {"entregas_encontradas": len(entregas), "rotas_usadas": "ranking 1 por veículo"},
+        "base_usada": {"entregas_encontradas": len(roteirizacoes), "rotas_usadas": "solução ranking 1"},
         "metricas_diarias": metricas_diarias,
     }

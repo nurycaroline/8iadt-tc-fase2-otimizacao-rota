@@ -3,38 +3,58 @@ from datetime import datetime
 from pydantic import BaseModel, Field
 
 
-class EntregaBase(BaseModel):
-    veiculo_ids: list[int]
-    insumo_ids: list[int]
-
-
-class EntregaCreate(EntregaBase):
+class RoteirizacaoCreate(BaseModel):
     veiculo_ids: list[int] = Field(min_length=1)
     insumo_ids: list[int] = Field(min_length=1)
 
 
-class RotaResponse(BaseModel):
-    id: int
-    entrega_id: int
+class ParadaResponse(BaseModel):
+    insumo_id: int
+    sequencia: int
+
+    model_config = {"from_attributes": True}
+
+
+class RoteiroResponse(BaseModel):
     veiculo_id: int
-    ranking: int
-    insumo_ids_ordenados: list[int]
-    coordenadas: list[list[float]]
     distancia_total_km: float
     prioridade_penalty: float
+    paradas: list[ParadaResponse] = []
 
     model_config = {"from_attributes": True}
 
 
-class EntregaResponse(EntregaBase):
+class SolucaoResponse(BaseModel):
+    fitness_distancia: float
+    fitness_prioridade: float
+    ranking: int
+    objetivo_destaque: str | None
+    roteiros: list[RoteiroResponse] = []
+
+    model_config = {"from_attributes": True}
+
+
+class RoteirizacaoSummaryResponse(BaseModel):
     id: int
     status: str
+    origem_lat: float
+    origem_lon: float
+    veiculo_ids: list[int]
+    insumo_ids: list[int]
     created_at: datetime
-    rotas: list[RotaResponse] = []
 
     model_config = {"from_attributes": True}
 
 
-class OtimizacaoResponse(BaseModel):
-    entrega: EntregaResponse
-    rotas: list[RotaResponse]
+class RoteirizacaoResponse(BaseModel):
+    id: int
+    status: str
+    origem_lat: float
+    origem_lon: float
+    config_algoritmo: dict
+    veiculo_ids: list[int]
+    insumo_ids: list[int]
+    created_at: datetime
+    solucoes: list[SolucaoResponse] = []
+
+    model_config = {"from_attributes": True}

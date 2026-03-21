@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Literal
 
 
@@ -28,3 +28,6 @@ class NSGA2Config:
 
     # --- Results --------------------------------------------------------------
     top_n_results: int = 3
+
+    def to_dict(self) -> dict:
+        return asdict(self)

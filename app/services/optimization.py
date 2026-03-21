@@ -21,15 +21,26 @@ ORIGIN: Tuple[float, float] = (-23.5505, -46.6333)
 
 
 @dataclass
-class RotaResult:
-    """Optimized route result for one vehicle within a Pareto solution."""
+class ParadaResult:
+    insumo_id: int
+    sequencia: int
 
+
+@dataclass
+class RoteiroResult:
     veiculo_id: int
-    ranking: int
-    insumo_ids_ordenados: list[int]
-    coordenadas: list[list[float]]
     distancia_total_km: float
     prioridade_penalty: float
+    paradas: list[ParadaResult]
+
+
+@dataclass
+class SolucaoResult:
+    fitness_distancia: float
+    fitness_prioridade: float
+    ranking: int
+    objetivo_destaque: str | None
+    roteiros: list[RoteiroResult]
 
 
 @dataclass
@@ -42,17 +53,59 @@ class InsumoData:
     prioridade: int
 
 
+def _assign_objetivo_destaque(unique: list[Individual]) -> list[str | None]:
+    """Labels: distancia, prioridade, ambos, equilibrada, or None for remaining."""
+    n = len(unique)
+    if n == 0:
+        return []
+    dists = [ind.total_distance for ind in unique]
+    prios = [ind.total_priority_penalty for ind in unique]
+    idx_dist = min(range(n), key=lambda i: (dists[i], i))
+    idx_prio = min(range(n), key=lambda i: (prios[i], i))
+
+    labels: list[str | None] = [None] * n
+    if idx_dist == idx_prio:
+        labels[idx_dist] = "ambos"
+    else:
+        labels[idx_dist] = "distancia"
+        labels[idx_prio] = "prioridade"
+
+    candidates = [i for i in range(n) if labels[i] is None]
+    if not candidates:
+        return labels
+
+    d_min, d_max = min(dists), max(dists)
+    p_min, p_max = min(prios), max(prios)
+
+    def norm_d(i: int) -> float:
+        if d_max == d_min:
+            return 0.0
+        return (dists[i] - d_min) / (d_max - d_min)
+
+    def norm_p(i: int) -> float:
+        if p_max == p_min:
+            return 0.0
+        return (prios[i] - p_min) / (p_max - p_min)
+
+    def balance_score(i: int) -> float:
+        nd, np_ = norm_d(i), norm_p(i)
+        return (nd * nd + np_ * np_) ** 0.5
+
+    idx_bal = min(candidates, key=lambda i: (balance_score(i), i))
+    labels[idx_bal] = "equilibrada"
+    return labels
+
+
 def run_optimization(
     insumos: list[InsumoData],
     veiculo_ids: list[int],
     origin: Tuple[float, float] = ORIGIN,
     config: NSGA2Config | None = None,
-) -> list[dict[int, RotaResult]]:
+) -> list[SolucaoResult]:
     """
     Run a single joint NSGA-II optimization across all vehicles.
 
     Returns a list of Pareto-optimal solutions (up to config.top_n_results).
-    Each solution is a dict mapping vehicle_id -> RotaResult.
     """
     if config is None:
         config = NSGA2Config()
@@ -121,24 +174,24 @@ def run_optimization(
         if len(unique) == config.top_n_results:
             break
 
-    # --- Build results --------------------------------------------------------
-    results: list[dict[int, RotaResult]] = []
+    destaque_labels = _assign_objetivo_destaque(unique)
+    results: list[SolucaoResult] = []
 
-    for ranking, individual in enumerate(unique, start=1):
+    for ranking, (individual, objetivo_destaque) in enumerate(zip(unique, destaque_labels), start=1):
         routes = individual.decode_routes()
-        solution: dict[int, RotaResult] = {}
+        roteiros: list[RoteiroResult] = []
 
         for vehicle_idx, route in enumerate(routes):
             vid = veiculo_ids[vehicle_idx] if vehicle_idx < len(veiculo_ids) else vehicle_idx
 
             if not route:
-                solution[vid] = RotaResult(
-                    veiculo_id=vid,
-                    ranking=ranking,
-                    insumo_ids_ordenados=[],
-                    coordenadas=[[origin[0], origin[1]], [origin[0], origin[1]]],
-                    distancia_total_km=0.0,
-                    prioridade_penalty=0.0,
+                roteiros.append(
+                    RoteiroResult(
+                        veiculo_id=vid,
+                        distancia_total_km=0.0,
+                        prioridade_penalty=0.0,
+                        paradas=[],
+                    )
                 )
                 continue
 
@@ -146,22 +199,28 @@ def run_optimization(
             dist = calculate_distance(route_coords, origin, distance_matrix=distance_matrix)
             penalty = weighted_inversion_penalty([s.priority for s in route])
 
-            coordenadas: list[list[float]] = [[origin[0], origin[1]]]
-            insumo_ids: list[int] = []
-            for stop in route:
-                coordenadas.append([stop.coord[0], stop.coord[1]])
-                insumo_ids.append(stop.id)
-            coordenadas.append([origin[0], origin[1]])
+            paradas = [
+                ParadaResult(insumo_id=stop.id, sequencia=order)
+                for order, stop in enumerate(route, start=1)
+            ]
 
-            solution[vid] = RotaResult(
-                veiculo_id=vid,
-                ranking=ranking,
-                insumo_ids_ordenados=insumo_ids,
-                coordenadas=coordenadas,
-                distancia_total_km=round(dist / 1000, 2),
-                prioridade_penalty=round(penalty, 4),
+            roteiros.append(
+                RoteiroResult(
+                    veiculo_id=vid,
+                    distancia_total_km=round(dist / 1000, 2),
+                    prioridade_penalty=round(penalty, 4),
+                    paradas=paradas,
+                )
             )
 
-        results.append(solution)
+        results.append(
+            SolucaoResult(
+                fitness_distancia=individual.total_distance,
+                fitness_prioridade=individual.total_priority_penalty,
+                ranking=ranking,
+                objetivo_destaque=objetivo_destaque,
+                roteiros=roteiros,
+            )
+        )
 
     return results
