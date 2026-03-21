@@ -521,7 +521,7 @@ async def _context_for_routes_in_period(
                     "veiculo_id": rot.veiculo_id,
                     "placa": v.placa if v else None,
                     "ranking": sol.ranking,
-                    "distancia_total_km": rot.distancia_total_km,
+                    "distancia_total_m": rot.distancia_total_m,
                     "fitness": sol.fitness_distancia,
                     "prioridade_fitness": sol.fitness_prioridade,
                     "prioridade_penalty_roteiro": rot.prioridade_penalty,
@@ -593,7 +593,7 @@ async def _context_for_roteirizacao_driver(db: AsyncSession, riz: Roteirizacao) 
                 "veiculo_id": rot.veiculo_id,
                 "placa": v.placa if v else None,
                 "ranking": sol.ranking,
-                "distancia_total_km": rot.distancia_total_km,
+                "distancia_total_m": rot.distancia_total_m,
                 "fitness": sol.fitness_distancia,
                 "prioridade_fitness": sol.fitness_prioridade,
                 "prioridade_penalty_roteiro": rot.prioridade_penalty,
@@ -622,7 +622,7 @@ async def _context_for_roteirizacao_summary(db: AsyncSession, riz: Roteirizacao)
                 {
                     "veiculo_id": rot.veiculo_id,
                     "ranking": sol.ranking,
-                    "distancia_total_km": rot.distancia_total_km,
+                    "distancia_total_m": rot.distancia_total_m,
                     "fitness": sol.fitness_distancia,
                     "prioridade_fitness": sol.fitness_prioridade,
                     "prioridade_penalty_roteiro": rot.prioridade_penalty,
@@ -673,7 +673,7 @@ async def _context_for_week(db: AsyncSession, period: Period, entrega_limit: int
         if not sol:
             continue
         for rot in sol.roteiros:
-            dist_rows.append(rot.distancia_total_km)
+            dist_rows.append(rot.distancia_total_m)
             fit_rows.append(sol.fitness_distancia)
             prio_rows.append(sol.fitness_prioridade)
 
@@ -698,7 +698,7 @@ async def _context_for_week(db: AsyncSession, period: Period, entrega_limit: int
         "metricas": {
             "qtd_entregas": len(roteirizacoes),
             "qtd_rotas_top": len(dist_rows),
-            "distancia_media_km_top": round(avg_dist, 2),
+            "distancia_media_m_top": round(avg_dist, 2),
             "fitness_medio_top": round(avg_fitness, 4),
             "prioridade_fitness_medio_top": round(avg_prio_fit, 4),
         },
@@ -743,7 +743,7 @@ async def _context_for_daily(db: AsyncSession, period: Period, entrega_limit: in
         if d is None:
             continue
         for rot in sol.roteiros:
-            agg.setdefault(d, []).append(rot.distancia_total_km)
+            agg.setdefault(d, []).append(rot.distancia_total_m)
 
     start_local_date = period.start_utc_naive.replace(tzinfo=timezone.utc).astimezone(tz).date()
     metricas_diarias = []
@@ -758,7 +758,7 @@ async def _context_for_daily(db: AsyncSession, period: Period, entrega_limit: in
                 {
                     "data": d.strftime("%d/%m"),
                     "qtd_rotas_top": len(dists_dia),
-                    "distancia_media_km_top": round(avg_dist, 2),
+                        "distancia_media_m_top": round(avg_dist, 2),
                 }
             )
 

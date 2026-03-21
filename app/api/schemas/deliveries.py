@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 
 from pydantic import BaseModel, Field
 
@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 class RoteirizacaoCreate(BaseModel):
     veiculo_ids: list[int] = Field(min_length=1)
     insumo_ids: list[int] = Field(min_length=1)
+    data_programada: date
 
 
 class ParadaResponse(BaseModel):
@@ -17,7 +18,9 @@ class ParadaResponse(BaseModel):
 
 class RoteiroResponse(BaseModel):
     veiculo_id: int
-    distancia_total_km: float
+    distancia_total_m: float = Field(
+        description="Distância total do roteiro em metros."
+    )
     prioridade_penalty: float
     paradas: list[ParadaResponse] = []
 
@@ -25,7 +28,9 @@ class RoteiroResponse(BaseModel):
 
 
 class SolucaoResponse(BaseModel):
-    fitness_distancia: float
+    fitness_distancia: float = Field(
+        description="Fitness de distância em metros."
+    )
     fitness_prioridade: float
     ranking: int
     objetivo_destaque: str | None
@@ -41,6 +46,7 @@ class RoteirizacaoSummaryResponse(BaseModel):
     origem_lon: float
     veiculo_ids: list[int]
     insumo_ids: list[int]
+    data_programada: date | None
     created_at: datetime
 
     model_config = {"from_attributes": True}
@@ -54,6 +60,7 @@ class RoteirizacaoResponse(BaseModel):
     config_algoritmo: dict
     veiculo_ids: list[int]
     insumo_ids: list[int]
+    data_programada: date | None
     created_at: datetime
     solucoes: list[SolucaoResponse] = []
 

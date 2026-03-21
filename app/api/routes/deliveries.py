@@ -69,6 +69,7 @@ async def otimizar_roteirizacao(body: RoteirizacaoCreate, db: AsyncSession = Dep
         config_algoritmo=config.to_dict(),
         veiculo_ids=body.veiculo_ids,
         insumo_ids=body.insumo_ids,
+        data_programada=body.data_programada,
     )
 
     for sr in pareto:
@@ -81,7 +82,7 @@ async def otimizar_roteirizacao(body: RoteirizacaoCreate, db: AsyncSession = Dep
         for rr in sr.roteiros:
             rot = Roteiro(
                 veiculo_id=rr.veiculo_id,
-                distancia_total_km=rr.distancia_total_km,
+                distancia_total_m=rr.distancia_total_m,
                 prioridade_penalty=rr.prioridade_penalty,
             )
             for pr in rr.paradas:

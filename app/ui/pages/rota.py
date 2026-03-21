@@ -1,4 +1,5 @@
 import os
+from datetime import date
 
 import requests
 import streamlit as st
@@ -6,6 +7,12 @@ import streamlit as st
 from app.ui.components.roteirizacao import render_solution_visualization
 
 BACKEND_URL = os.environ.get("BACKEND_URL", "http://localhost:8000")
+
+previous_page = st.session_state.get("_active_page")
+st.session_state["_active_page"] = "rota"
+if previous_page != "rota":
+    st.session_state.pop("optimization_result", None)
+    st.session_state.pop("_optimizing", None)
 
 
 @st.cache_data(show_spinner="Carregando veículos…")
@@ -59,6 +66,8 @@ selected_insumos = st.multiselect(
     options=list(insumo_options.keys()),
 )
 
+data_programada = st.date_input("Data programada", value=date.today())
+
 if st.button("Criar rota", type="primary", disabled=st.session_state.get("_optimizing", False)):
     if not selected_veiculos:
         st.error("Selecione ao menos 1 veículo.")
@@ -68,6 +77,7 @@ if st.button("Criar rota", type="primary", disabled=st.session_state.get("_optim
         payload = {
             "veiculo_ids": [veiculo_options[v] for v in selected_veiculos],
             "insumo_ids": [insumo_options[i] for i in selected_insumos],
+            "data_programada": data_programada.isoformat(),
         }
         st.session_state["_optimizing"] = True
         try:
