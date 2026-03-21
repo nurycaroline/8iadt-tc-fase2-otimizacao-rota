@@ -3,6 +3,29 @@ from typing import List, Tuple
 from app.ga.utils import normalize_or_clamp
 
 
+def weighted_inversion_penalty(priorities: list[int]) -> float:
+    """
+    Sum of weighted pairwise priority inversions.  Returns 0 when the route
+    is in perfect priority order (lower value = higher urgency first).
+
+    For each pair (i, j) where i < j in route order, an inversion occurs when
+    priorities[i] > priorities[j].  Weight = priorities[i] - priorities[j].
+    """
+    n = len(priorities)
+    if n <= 1:
+        return 0.0
+    penalty = 0.0
+    for i in range(n):
+        for j in range(i + 1, n):
+            if priorities[i] > priorities[j]:
+                penalty += priorities[i] - priorities[j]
+    return penalty
+
+
+# ---------------------------------------------------------------------------
+# Legacy helpers (kept for backward compatibility, unused by NSGA-II)
+# ---------------------------------------------------------------------------
+
 def _positional_fitness(seq: List[int]) -> float:
     """Raw positional score: higher when high-priority (low value) items appear earlier."""
     n = len(seq)
@@ -34,7 +57,7 @@ def calculate_normalized_priority_fitness(
     float: Normalized score in [0, 1].
     """
     if min_priority_fitness >= max_priority_fitness:
-        return 1.0  # All orderings are equivalent when priorities are uniform
+        return 1.0
     score = _positional_fitness(path_priorities)
     return normalize_or_clamp(score, min_priority_fitness, max_priority_fitness)
 

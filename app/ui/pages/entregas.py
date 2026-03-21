@@ -101,8 +101,7 @@ def _render_rotas_modal(entrega_id: int, rotas: list[dict], insumo_map: dict[int
                 st.markdown(
                     f"**{star}Rota {r['ranking']}** — "
                     f"{r['distancia_total_km']:.1f} km — "
-                    f"fitness: {r['fitness']:.4f} — "
-                    f"prioridade: {r['prioridade_fitness']:.4f}"
+                    f"penalidade prioridade: {r['prioridade_penalty']:.4f}"
                 )
 
             selected_idx = st.radio(
@@ -253,7 +252,6 @@ else:
                         "Código": iid,
                         "Remédio": ins.get("remedio", "?"),
                         "Prioridade": ins.get("prioridade", "?"),
-                        "Dias p/ Entrega": ins.get("dias_para_entrega", "?"),
                         "Latitude": ins.get("latitude", "?"),
                         "Longitude": ins.get("longitude", "?"),
                     })

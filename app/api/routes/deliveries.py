@@ -16,7 +16,6 @@ from app.api.schemas.deliveries import (
 )
 from app.services.optimization import (
     InsumoData,
-    distribute_insumos,
     run_optimization,
 )
 
@@ -38,7 +37,7 @@ async def create_entrega(entrega: EntregaCreate, db: AsyncSession = Depends(get_
 
 @router.post("/otimizar", response_model=OtimizacaoResponse)
 async def otimizar_entrega(entrega: EntregaCreate, db: AsyncSession = Depends(get_db)):
-    """Cria entrega com status 'ag. inicio', distribui insumos e roda GA por veículo."""
+    """Cria entrega, roda NSGA-II joint multi-vehicle optimization."""
     # Validar veículos
     all_veiculos = await get_veiculos(db)
     veiculo_map = {v.id: v for v in all_veiculos}
@@ -61,11 +60,8 @@ async def otimizar_entrega(entrega: EntregaCreate, db: AsyncSession = Depends(ge
             prioridade=ins.prioridade,
         ))
 
-    # Distribuir insumos entre veículos
-    insumos_por_veiculo = distribute_insumos(insumo_data_list, entrega.veiculo_ids)
-
-    # Rodar GA (síncrono — CPU-bound)
-    optimization_results = run_optimization(insumos_por_veiculo)
+    # Run joint NSGA-II optimization (synchronous — CPU-bound)
+    pareto_solutions = run_optimization(insumo_data_list, entrega.veiculo_ids)
 
     # Criar entrega
     db_entrega = Entrega(
@@ -76,10 +72,10 @@ async def otimizar_entrega(entrega: EntregaCreate, db: AsyncSession = Depends(ge
     db.add(db_entrega)
     await db.flush()
 
-    # Persistir rotas
+    # Persistir rotas from all Pareto solutions
     db_rotas: list[Rota] = []
-    for veiculo_id, rota_results in optimization_results.items():
-        for rr in rota_results:
+    for solution in pareto_solutions:
+        for vid, rr in solution.items():
             db_rotas.append(Rota(
                 entrega_id=db_entrega.id,
                 veiculo_id=rr.veiculo_id,
@@ -87,8 +83,7 @@ async def otimizar_entrega(entrega: EntregaCreate, db: AsyncSession = Depends(ge
                 insumo_ids_ordenados=rr.insumo_ids_ordenados,
                 coordenadas=rr.coordenadas,
                 distancia_total_km=rr.distancia_total_km,
-                prioridade_fitness=rr.prioridade_fitness,
-                fitness=rr.fitness,
+                prioridade_penalty=rr.prioridade_penalty,
             ))
 
     db.add_all(db_rotas)

@@ -44,8 +44,8 @@ applyTo: "app/api/**"
 ## Seed
 
 - Na inicialização, criar tabelas e executar seed via `app/db/seed.py`
-- O seed lê `data/data.csv` e popula as tabelas se estiverem vazias
-- CSV contém: `latitude`, `longitude`, `remedio`, `dias_para_entrega`, `prioridade`
+- O seed lê `data/entregas.csv` e popula as tabelas se estiverem vazias
+- CSV contém: `latitude`, `longitude`, `remedio`, `prioridade`
 
 ## Endpoints de Insumos (referência)
 

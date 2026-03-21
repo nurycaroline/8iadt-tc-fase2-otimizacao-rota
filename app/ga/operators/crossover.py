@@ -1,33 +1,45 @@
 import random
-from typing import List, Tuple
+
+from app.ga.individual import Gene, Individual, Stop
 
 
-def order_crossover(parent1: List[Tuple[float, float]], parent2: List[Tuple[float, float]]) -> List[Tuple[float, float]]:
+def _order_crossover_stops(sequence1: list[Gene], sequence2: list[Gene]) -> list[Gene]:
     """
-    Perform order crossover (OX) between two parent sequences to create a child sequence.
+    Apply order crossover (OX) to a flat sequence of genes (Stop | Separator).
 
-    Parameters:
-    - parent1 (List[Tuple[float, float]]): The first parent sequence.
-    - parent2 (List[Tuple[float, float]]): The second parent sequence.
-
-    Returns:
-    List[Tuple[float, float]]: The child sequence resulting from the order crossover.
+    Preserves the relative order of genes from sequence2 while maintaining
+    the positions of a sub-segment from sequence1.
     """
-    length = len(parent1)
+    length = len(sequence1)
+    start = random.randint(0, length - 1)
+    end = random.randint(start + 1, length)
 
-    # Choose two random indices for the crossover
-    start_index = random.randint(0, length - 1)
-    end_index = random.randint(start_index + 1, length)
+    preserved_segment = sequence1[start:end]
+    preserved_set = set(preserved_segment)
+    remaining = [g for g in sequence2 if g not in preserved_set]
 
-    # Initialize the child with a copy of the substring from parent1
-    child = parent1[start_index:end_index]
+    result: list[Gene] = [None] * length  # type: ignore[list-item]
+    for i in range(start, end):
+        result[i] = preserved_segment[i - start]
 
-    # Fill in the remaining positions with genes from parent2
-    remaining_positions = [i for i in range(length) if i < start_index or i >= end_index]
-    remaining_genes = [gene for gene in parent2 if gene not in child]
+    fill_positions = [i for i in range(length) if i < start or i >= end]
+    for pos, gene in zip(fill_positions, remaining):
+        result[pos] = gene
 
-    for position, gene in zip(remaining_positions, remaining_genes):
-        child.insert(position, gene)
+    return result
 
-    return child
 
+def order_crossover(parent1: Individual, parent2: Individual) -> Individual:
+    """
+    Perform order crossover (OX) between two individuals.
+
+    For multi-vehicle individuals, OX is applied independently per vehicle route.
+    Returns a new Individual with fitness=None.
+    """
+    child_routes: dict[int, list[Stop]] = {}
+    for vid in parent1.routes:
+        child_routes[vid] = _order_crossover_stops(
+            parent1.routes[vid],
+            parent2.routes[vid],
+        )
+    return Individual(routes=child_routes)

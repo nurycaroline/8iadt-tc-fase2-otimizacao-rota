@@ -5,7 +5,6 @@ class InsumoBase(BaseModel):
     latitude: float
     longitude: float
     remedio: str
-    dias_para_entrega: int
     prioridade: int
 
 

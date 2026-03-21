@@ -36,7 +36,6 @@ with st.form("form_insumo", clear_on_submit=True):
         latitude = st.number_input("Latitude", format="%.6f", value=-23.5505)
         longitude = st.number_input("Longitude", format="%.6f", value=-46.6333)
     with col2:
-        dias_para_entrega = st.number_input("Dias para entrega", min_value=1, value=5, step=1)
         prioridade = st.selectbox("Prioridade", options=[1, 2, 3])
 
     submitted = st.form_submit_button("Cadastrar")
@@ -49,7 +48,6 @@ with st.form("form_insumo", clear_on_submit=True):
                     "remedio": remedio,
                     "latitude": latitude,
                     "longitude": longitude,
-                    "dias_para_entrega": dias_para_entrega,
                     "prioridade": prioridade,
                 })
                 get_insumos.clear()

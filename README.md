@@ -1,6 +1,10 @@
 # Tech Challenge - Fase 2 — Otimização de Rota
 
-Sistema de otimização de rotas para distribuição de medicamentos utilizando algoritmo genético (TSP — Travelling Salesman Problem).
+Sistema de otimização de rotas para distribuição de medicamentos utilizando **NSGA-II** (Non-dominated Sorting Genetic Algorithm II) para otimização multi-objetivo de rotas com múltiplos veículos.
+
+O algoritmo otimiza simultaneamente dois objetivos conflitantes:
+- **Distância total** percorrida pela frota
+- **Penalidade de prioridade** — entregas de alta urgência devem ser realizadas primeiro
 
 ## Estrutura do Projeto
 
@@ -9,9 +13,18 @@ Sistema de otimização de rotas para distribuição de medicamentos utilizando 
 │   ├── core/               # Configuração central (settings, logging)
 │   ├── domain/             # Entidades conceituais do problema
 │   ├── ga/                 # Algoritmo genético
-│   │   ├── operators/
-│   │   ├── fitness/
-│   │   ├── genetic_algorithm.py
+│   │   ├── operators/      # Crossover (OX) e mutação
+│   │   ├── fitness/        # Distância e penalidade de prioridade
+│   │   ├── nsga2/          # Motor NSGA-II multi-veículo
+│   │   │   ├── config.py       # NSGA2Config (dataclass de configuração)
+│   │   │   ├── engine.py       # Loop geracional e avaliação
+│   │   │   ├── individual.py   # Indivíduo com giant-tour + separadores
+│   │   │   ├── population.py   # Inicialização (random, k-means, híbrida)
+│   │   │   ├── sorting.py      # Fast non-dominated sort + crowding distance
+│   │   │   ├── selection.py    # Torneio binário
+│   │   │   └── local_search.py # 2-opt por sub-rota
+│   │   ├── individual.py       # Stop, Separator, Gene
+│   │   ├── genetic_algorithm.py # GA legado (single-vehicle)
 │   │   ├── distance_matrix.py
 │   │   └── draw_functions.py
 │   ├── services/           # Orquestração da lógica do sistema
@@ -35,9 +48,10 @@ Sistema de otimização de rotas para distribuição de medicamentos utilizando 
 ├── data/
 │   └── data.csv
 ├── scripts/
-│   ├── dev.py              # Roda API + Streamlit localmente
-│   ├── seed_data.py        # Popular banco com dados de teste
-│   └── pygame_visualizer.py
+│   ├── dev.py               # Roda API + Streamlit localmente
+│   ├── seed_data.py         # Popular banco com dados de teste
+│   ├── nsga2_visualizer.py  # Visualizador NSGA-II multi-veículo
+│   └── pygame_visualizer.py # Visualizador GA legado (single-vehicle)
 ├── tests/
 │   ├── ga/
 │   ├── api/
@@ -139,7 +153,6 @@ Documentação interativa disponível em http://localhost:8000/docs (Swagger UI)
 | `latitude`          | float   | Latitude do ponto de entrega      |
 | `longitude`         | float   | Longitude do ponto de entrega     |
 | `remedio`           | string  | Nome do medicamento               |
-| `dias_para_entrega` | int     | Prazo em dias para entrega        |
 | `prioridade`        | int     | Nível de prioridade (1-3)         |
 
 O banco de dados é populado automaticamente com os pontos de entrega de `data/data.csv` no primeiro startup.
@@ -152,9 +165,28 @@ python scripts/seed_data.py
 
 ---
 
-## Visualizador Pygame (algoritmo genético)
+## NSGA-II — Otimização Multi-Objetivo
 
-Executa o algoritmo genético com visualização em tempo real via Pygame.
+O sistema utiliza o algoritmo NSGA-II para otimizar rotas de múltiplos veículos simultaneamente. Diferente de uma abordagem de fitness ponderado, o NSGA-II mantém um **fronte de Pareto** — um conjunto de soluções onde nenhuma é estritamente melhor que outra em todos os objetivos.
+
+### Codificação
+
+Cada indivíduo é um **giant-tour com separadores**: uma permutação de todas as paradas intercalada com tokens `Separator` que delimitam as rotas de cada veículo. Isso permite que o algoritmo otimize tanto a ordem das entregas quanto a atribuição de paradas a veículos.
+
+### Objetivos
+
+| Objetivo | Descrição |
+|---|---|
+| Distância total | Soma das distâncias de todas as rotas (ida e volta ao depósito) |
+| Penalidade de prioridade | Soma de inversões ponderadas — penaliza entregas de alta prioridade posicionadas depois de entregas de baixa prioridade |
+
+### Configuração
+
+Todos os parâmetros são centralizados em `NSGA2Config` (`app/ga/nsga2/config.py`): tamanho da população, gerações, taxa de mutação, 2-opt, e estratégia de inicialização.
+
+---
+
+## Visualizadores Pygame
 
 ### Dependências de sistema (macOS)
 
@@ -168,8 +200,33 @@ brew install sdl2 sdl2_image sdl2_mixer sdl2_ttf pkg-config
 pip install -r requirements-pygame.txt
 ```
 
-### Execução
+### Visualizador NSGA-II (multi-veículo)
 
 ```bash
-python scripts/pygame_visualizer.py
+PYTHONPATH=. python scripts/nsga2_visualizer.py
+```
+
+Exibe a evolução do NSGA-II em tempo real com:
+- Mapa com rotas coloridas por veículo
+- Gráficos de distância e penalidade de prioridade ao longo das gerações
+- Scatter plot do fronte de Pareto (toda a população + fronte em destaque)
+- Barras de prioridade por veículo
+
+**Controles:**
+
+| Tecla | Ação |
+|---|---|
+| `P` | Pausar / Retomar |
+| `→` | Avançar uma geração (quando pausado) |
+| `1` | Exibir indivíduo com menor distância |
+| `2` | Exibir indivíduo com menor penalidade de prioridade |
+| `3` | Exibir indivíduo mais equilibrado |
+| `S` | Alternar exibição do segundo melhor |
+| `Q` / `ESC` | Sair |
+| Clique no scatter | Selecionar indivíduo do fronte (pausa automaticamente) |
+
+### Visualizador GA legado (single-vehicle)
+
+```bash
+PYTHONPATH=. python scripts/pygame_visualizer.py
 ```

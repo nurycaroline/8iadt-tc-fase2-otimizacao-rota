@@ -1,34 +1,33 @@
 import random
-from copy import deepcopy
-from typing import List, Tuple
+
+from app.ga.individual import Gene, Individual, Stop
 
 
-# TODO: implement a mutation_intensity and invert pieces of code instead of just swamping two. 
-def mutate(solution: List[Tuple[float, float]], mutation_probability: float) -> List[Tuple[float, float]]:
+def _mutate_genes(genes: list[Gene], mutation_probability: float) -> list[Gene]:
+    """Swap two random positions with the given probability.
+
+    Uses non-adjacent random swap (rather than adjacent-only) so that in
+    a giant-tour chromosome a gene can jump across separator boundaries,
+    effectively reassigning stops between vehicles or changing route lengths.
     """
-    Mutate a solution by inverting a segment of the sequence with a given mutation probability.
+    if random.random() >= mutation_probability or len(genes) < 2:
+        return list(genes)
 
-    Parameters:
-    - solution (List[int]): The solution sequence to be mutated.
-    - mutation_probability (float): The probability of mutation for each individual in the solution.
+    mutated = list(genes)
+    i, j = random.sample(range(len(genes)), 2)
+    mutated[i], mutated[j] = mutated[j], mutated[i]
+    return mutated
 
-    Returns:
-    List[int]: The mutated solution sequence.
+
+def mutate(individual: Individual, mutation_probability: float) -> Individual:
     """
-    mutated_solution = deepcopy(solution)
+    Mutate an individual by swapping genes with a given probability.
 
-    # Check if mutation should occur    
-    if random.random() < mutation_probability:
-        
-        # Ensure there are at least two cities to perform a swap
-        if len(solution) < 2:
-            return solution
-    
-        # Select a random index (excluding the last index) for swapping
-        index = random.randint(0, len(solution) - 2)
-        
-        # Swap the cities at the selected index and the next index
-        mutated_solution[index], mutated_solution[index + 1] = solution[index + 1], solution[index]   
-        
-    return mutated_solution
-
+    For multi-vehicle individuals, mutation is applied independently per vehicle route.
+    Returns a new Individual with fitness=None.
+    """
+    mutated_routes = {
+        vid: _mutate_genes(stops, mutation_probability)
+        for vid, stops in individual.routes.items()
+    }
+    return Individual(routes=mutated_routes)
