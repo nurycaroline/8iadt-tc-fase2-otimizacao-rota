@@ -17,7 +17,9 @@ class ParadaResponse(BaseModel):
 
 class RoteiroResponse(BaseModel):
     veiculo_id: int
-    distancia_total_km: float
+    distancia_total_m: float = Field(
+        description="Distância total do roteiro em metros."
+    )
     prioridade_penalty: float
     paradas: list[ParadaResponse] = []
 
@@ -25,7 +27,9 @@ class RoteiroResponse(BaseModel):
 
 
 class SolucaoResponse(BaseModel):
-    fitness_distancia: float
+    fitness_distancia: float = Field(
+        description="Fitness de distância em metros."
+    )
     fitness_prioridade: float
     ranking: int
     objetivo_destaque: str | None

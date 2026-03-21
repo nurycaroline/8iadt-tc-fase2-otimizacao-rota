@@ -183,7 +183,7 @@ def render_solution_visualization(
 
     with st.container(border=True):
         mc1, mc2 = st.columns(2)
-        mc1.metric("📏 Fitness Distância", f"{sol['fitness_distancia']:.2f} m")
+        mc1.metric("📏 Fitness Distância", f"{sol['fitness_distancia'] / 1000:.2f} km")
         mc2.metric("⚡ Penalidade de Prioridade", f"{sol['fitness_prioridade']:.0f}")
 
     rotas_by_veiculo: dict[int, list[dict]] = {}
@@ -216,7 +216,7 @@ def render_solution_visualization(
         roteiros_sel.append(roteiro)
         placa = veiculo_map.get(vid, {}).get("placa", str(vid))
         cap_parts.append(
-            f"{placa}: {roteiro['distancia_total_m']:.1f} m, "
+            f"{placa}: {roteiro['distancia_total_m'] / 1000:.1f} km, "
             f"penal. {roteiro['prioridade_penalty']:.0f}"
         )
     st.caption(" · ".join(cap_parts))

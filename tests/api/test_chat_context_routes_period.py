@@ -82,7 +82,7 @@ class TestChatContextRoutesPeriod(unittest.IsolatedAsyncioTestCase):
             roteiro_v1 = Roteiro(
                 solucao_id=sol_rank1.id,
                 veiculo_id=1,
-                distancia_total_km=10.5,
+                distancia_total_m=10.5,
                 prioridade_penalty=0.2,
             )
             session.add(roteiro_v1)
@@ -97,7 +97,7 @@ class TestChatContextRoutesPeriod(unittest.IsolatedAsyncioTestCase):
             roteiro_v2 = Roteiro(
                 solucao_id=sol_rank1.id,
                 veiculo_id=2,
-                distancia_total_km=5.0,
+                distancia_total_m=5.0,
                 prioridade_penalty=0.1,
             )
             session.add(roteiro_v2)
@@ -117,7 +117,7 @@ class TestChatContextRoutesPeriod(unittest.IsolatedAsyncioTestCase):
             roteiro_v1_r2 = Roteiro(
                 solucao_id=sol_rank2.id,
                 veiculo_id=1,
-                distancia_total_km=11.0,
+                distancia_total_m=11.0,
                 prioridade_penalty=0.3,
             )
             session.add(roteiro_v1_r2)

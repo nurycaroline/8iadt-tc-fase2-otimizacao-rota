@@ -3,6 +3,7 @@ import app.core.env  # noqa: F401 — load .env before app.* imports (session, L
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from sqlalchemy import text
 
 from app.core.logging import setup_logging
 
@@ -20,10 +21,26 @@ from app.api.routes.vehicles import router as vehicles_router
 import app.db.models  # noqa: F401
 
 
+async def _migrate_roteiros_distance_column(conn) -> None:
+    """Garante compatibilidade entre coluna legada em km e coluna atual em metros."""
+    if conn.dialect.name != "sqlite":
+        return
+
+    result = await conn.execute(text("PRAGMA table_info(roteiros)"))
+    columns = {row[1] for row in result.fetchall()}
+    if "distancia_total_m" in columns:
+        return
+    if "distancia_total_km" in columns:
+        await conn.execute(
+            text("ALTER TABLE roteiros RENAME COLUMN distancia_total_km TO distancia_total_m")
+        )
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        await _migrate_roteiros_distance_column(conn)
     async with async_session() as db:
         await seed_insumos(db)
         await seed_veiculos(db)

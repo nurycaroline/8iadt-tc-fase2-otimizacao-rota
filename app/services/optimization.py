@@ -29,13 +29,14 @@ class ParadaResult:
 @dataclass
 class RoteiroResult:
     veiculo_id: int
-    distancia_total_km: float
+    distancia_total_m: float
     prioridade_penalty: float
     paradas: list[ParadaResult]
 
 
 @dataclass
 class SolucaoResult:
+    # Fitness de distância em metros.
     fitness_distancia: float
     fitness_prioridade: float
     ranking: int
@@ -188,7 +189,7 @@ def run_optimization(
                 roteiros.append(
                     RoteiroResult(
                         veiculo_id=vid,
-                        distancia_total_km=0.0,
+                        distancia_total_m=0.0,
                         prioridade_penalty=0.0,
                         paradas=[],
                     )
@@ -207,7 +208,7 @@ def run_optimization(
             roteiros.append(
                 RoteiroResult(
                     veiculo_id=vid,
-                    distancia_total_km=round(dist / 1000, 2),
+                    distancia_total_m=round(dist, 2),
                     prioridade_penalty=round(penalty, 4),
                     paradas=paradas,
                 )
@@ -215,7 +216,7 @@ def run_optimization(
 
         results.append(
             SolucaoResult(
-                fitness_distancia=individual.total_distance,
+                fitness_distancia=round(individual.total_distance, 2),
                 fitness_prioridade=individual.total_priority_penalty,
                 ranking=ranking,
                 objetivo_destaque=objetivo_destaque,
