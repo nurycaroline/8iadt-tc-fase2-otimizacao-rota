@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 
 from pydantic import BaseModel, Field
 
@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 class RoteirizacaoCreate(BaseModel):
     veiculo_ids: list[int] = Field(min_length=1)
     insumo_ids: list[int] = Field(min_length=1)
+    data_programada: date
 
 
 class ParadaResponse(BaseModel):
@@ -45,6 +46,7 @@ class RoteirizacaoSummaryResponse(BaseModel):
     origem_lon: float
     veiculo_ids: list[int]
     insumo_ids: list[int]
+    data_programada: date | None
     created_at: datetime
 
     model_config = {"from_attributes": True}
@@ -58,6 +60,7 @@ class RoteirizacaoResponse(BaseModel):
     config_algoritmo: dict
     veiculo_ids: list[int]
     insumo_ids: list[int]
+    data_programada: date | None
     created_at: datetime
     solucoes: list[SolucaoResponse] = []
 

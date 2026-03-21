@@ -69,6 +69,7 @@ async def otimizar_roteirizacao(body: RoteirizacaoCreate, db: AsyncSession = Dep
         config_algoritmo=config.to_dict(),
         veiculo_ids=body.veiculo_ids,
         insumo_ids=body.insumo_ids,
+        data_programada=body.data_programada,
     )
 
     for sr in pareto:

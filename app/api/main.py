@@ -21,6 +21,19 @@ from app.api.routes.vehicles import router as vehicles_router
 import app.db.models  # noqa: F401
 
 
+async def _migrate_roteirizacoes_data_programada(conn) -> None:
+    """Adiciona coluna data_programada à tabela roteirizacoes se não existir."""
+    if conn.dialect.name != "sqlite":
+        return
+
+    result = await conn.execute(text("PRAGMA table_info(roteirizacoes)"))
+    columns = {row[1] for row in result.fetchall()}
+    if "data_programada" not in columns:
+        await conn.execute(
+            text("ALTER TABLE roteirizacoes ADD COLUMN data_programada DATE")
+        )
+
+
 async def _migrate_roteiros_distance_column(conn) -> None:
     """Garante compatibilidade entre coluna legada em km e coluna atual em metros."""
     if conn.dialect.name != "sqlite":
@@ -41,6 +54,7 @@ async def lifespan(app: FastAPI):
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
         await _migrate_roteiros_distance_column(conn)
+        await _migrate_roteirizacoes_data_programada(conn)
     async with async_session() as db:
         await seed_insumos(db)
         await seed_veiculos(db)

@@ -54,6 +54,7 @@ class TestChatContextRoutesPeriod(unittest.IsolatedAsyncioTestCase):
                 config_algoritmo={},
                 veiculo_ids=[1, 2],
                 insumo_ids=[1, 2],
+                data_programada=date(2026, 3, 18),
                 created_at=datetime(2026, 3, 18, 4, 0, 0),
             )
             riz2 = Roteirizacao(
@@ -64,6 +65,7 @@ class TestChatContextRoutesPeriod(unittest.IsolatedAsyncioTestCase):
                 config_algoritmo={},
                 veiculo_ids=[1],
                 insumo_ids=[1],
+                data_programada=date(2026, 3, 16),
                 created_at=datetime(2026, 3, 16, 4, 0, 0),
             )
             session.add_all([riz1, riz2])
