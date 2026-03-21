@@ -16,6 +16,24 @@ _PATH_PALETTE = [
 ]
 
 
+def _rgb(rgb: list[int], alpha: float = 1.0) -> str:
+    r, g, b = rgb
+    return f"rgba({r}, {g}, {b}, {alpha})"
+
+
+def _text_color(rgb: list[int]) -> str:
+    r, g, b = rgb
+    luminance = (0.299 * r) + (0.587 * g) + (0.114 * b)
+    return "#111111" if luminance > 170 else "#FFFFFF"
+
+
+def _text_color_rgba(rgb: list[int], alpha: float) -> str:
+    base = _text_color(rgb)
+    if base == "#111111":
+        return f"rgba(17, 17, 17, {alpha})"
+    return f"rgba(255, 255, 255, {alpha})"
+
+
 def _coords_for_roteiro(detail: dict, roteiro: dict, insumo_map: dict[int, dict]) -> list[list[float]]:
     o_lat = detail["origem_lat"]
     o_lon = detail["origem_lon"]
@@ -37,6 +55,7 @@ def _build_map_multi_roteiros(
     detail: dict,
     roteiros: list[dict],
     insumo_map: dict[int, dict],
+    vid_color_map: dict[int, list[int]],
 ) -> pdk.Deck:
     """One Deck, multiple PathLayers — one WebGL context, several route colors."""
     prio_colors = {1: [220, 50, 30], 2: [240, 180, 30], 3: [100, 180, 80]}
@@ -46,10 +65,10 @@ def _build_map_multi_roteiros(
     path_center_lats: list[float] = []
     path_center_lons: list[float] = []
 
-    for i, roteiro in enumerate(roteiros):
+    for roteiro in roteiros:
         coords = _coords_for_roteiro(detail, roteiro, insumo_map)
         path_points = [[c[1], c[0]] for c in coords]
-        color = _PATH_PALETTE[i % len(_PATH_PALETTE)]
+        color = vid_color_map.get(roteiro["veiculo_id"], _PATH_PALETTE[0])
         layers.append(
             pdk.Layer(
                 "PathLayer",
@@ -111,27 +130,102 @@ def _vehicle_multiselect(
     context_key: str,
     sol_idx: int,
     vids_sorted: list[int],
+    rotas_by_veiculo: dict[int, list[dict]],
     veiculo_map: dict[int, dict],
+    vid_color_map: dict[int, list[int]],
 ) -> list[int]:
-    """Seleciona múltiplos veículos em pills para mapa/tabela."""
-    sk = f"roteirizacao_vehs_{context_key}_sol{sol_idx}"
+    """Seleciona múltiplos veículos em cards clicáveis para mapa/tabela."""
     valid = set(vids_sorted)
     if not vids_sorted:
         return []
 
-    def _label(vid: int) -> str:
-        placa = veiculo_map.get(vid, {}).get("placa", f"ID {vid}")
-        return f"{placa} · #{vid}"
+    st.caption("Veículos no mapa")
+    selected_vids: list[int] = []
+    cards_per_row = 5
 
-    picked = st.pills(
-        "Veículos no mapa",
-        options=vids_sorted,
-        default=list(vids_sorted),
-        selection_mode="multi",
-        format_func=_label,
-        key=sk,
-    )
-    return sorted(v for v in (picked or []) if v in valid)
+    for row_start in range(0, len(vids_sorted), cards_per_row):
+        row_vids = vids_sorted[row_start : row_start + cards_per_row]
+        cols = st.columns(cards_per_row)
+        for col_idx, vid in enumerate(row_vids):
+            color = vid_color_map.get(vid, _PATH_PALETTE[0])
+            roteiro = (rotas_by_veiculo.get(vid) or [{}])[0]
+            placa = veiculo_map.get(vid, {}).get("placa", f"ID {vid}")
+            has_stops = bool(roteiro.get("paradas"))
+            has_route_metrics = has_stops and (
+                "distancia_total_m" in roteiro and "prioridade_penalty" in roteiro
+            )
+            dist_km = float(roteiro.get("distancia_total_m", 0.0)) / 1000
+            penalty = float(roteiro.get("prioridade_penalty", 0.0))
+            cb_key = f"roteirizacao_veh_card_{context_key}_sol{sol_idx}_vid{vid}"
+
+            if not has_stops:
+                with cols[col_idx]:
+                    st.markdown(
+                        (
+                            "<div style='background: rgba(128,128,128,0.35);"
+                            "border: 1px solid rgba(140,140,140,0.9);"
+                            "border-radius: 0.6rem; padding: 0.75rem; min-height: 92px;'>"
+                            f"<p style='margin:0; color:#E5E7EB; line-height:1.25;'>"
+                            f"{placa} · #{vid}<br/>Veiculo nao utilizado"
+                            "</p>"
+                            "</div>"
+                        ),
+                        unsafe_allow_html=True,
+                    )
+                continue
+
+            if cb_key not in st.session_state:
+                st.session_state[cb_key] = True
+
+            is_selected = bool(st.session_state.get(cb_key, True))
+            text_color = _text_color_rgba(color, 1.0 if is_selected else 0.58)
+            card_bg = _rgb(color, 0.94 if is_selected else 0.42)
+
+            st.markdown(
+                f"""
+                <style>
+                .st-key-{cb_key} [data-testid="stCheckbox"] {{
+                    background-color: {card_bg} !important;
+                    border: 1px solid {_rgb(color, 1.0)} !important;
+                    border-radius: 0.6rem !important;
+                    padding: 0.55rem 0.65rem !important;
+                    min-height: 92px !important;
+                    height: 92px !important;
+                }}
+                .st-key-{cb_key} [data-testid="stCheckbox"] label {{
+                    width: 100% !important;
+                    height: 100% !important;
+                    cursor: pointer !important;
+                }}
+                .st-key-{cb_key} [data-testid="stCheckbox"] [data-testid="stMarkdownContainer"],
+                .st-key-{cb_key} [data-testid="stCheckbox"] [data-testid="stMarkdownContainer"] p,
+                .st-key-{cb_key} [data-testid="stCheckbox"] [data-testid="stMarkdownContainer"] span {{
+                    color: {text_color} !important;
+                    line-height: 1.25 !important;
+                }}
+                .st-key-{cb_key} [data-testid="stCheckbox"] [data-testid="stMarkdownContainer"] p {{
+                    min-height: 72px !important;
+                    text-align: left !important;
+                    margin: 0 !important;
+                    white-space: pre-line !important;
+                }}
+                </style>
+                """,
+                unsafe_allow_html=True,
+            )
+
+            details = (
+                f"Distância: {dist_km:.1f} km\nPenalidade: {penalty:.0f}"
+                if has_route_metrics
+                else "Veiculo nao utilizado"
+            )
+            label = f"{placa} · #{vid}\n{details}"
+            with cols[col_idx]:
+                checked = st.checkbox(label, key=cb_key)
+            if checked:
+                selected_vids.append(vid)
+
+    return sorted(v for v in selected_vids if v in valid)
 
 
 def render_solution_visualization(
@@ -199,7 +293,18 @@ def render_solution_visualization(
         st.warning("Nenhum veículo com roteiro nesta solução.")
         return
 
-    selected_vids = _vehicle_multiselect(context_key, sol_idx, vids_sorted, veiculo_map)
+    vid_color_map = {
+        vid: _PATH_PALETTE[idx % len(_PATH_PALETTE)] for idx, vid in enumerate(vids_sorted)
+    }
+
+    selected_vids = _vehicle_multiselect(
+        context_key,
+        sol_idx,
+        vids_sorted,
+        rotas_by_veiculo,
+        veiculo_map,
+        vid_color_map,
+    )
     if not selected_vids:
         st.info(
             "Nenhum veículo selecionado. Escolha um ou mais na lista acima para ver o mapa e a tabela."
@@ -207,24 +312,14 @@ def render_solution_visualization(
         return
 
     roteiros_sel: list[dict] = []
-    cap_parts: list[str] = []
     for vid in selected_vids:
         v_rotas = rotas_by_veiculo[vid]
         if len(v_rotas) != 1:
             st.warning("Esperado um roteiro por veículo nesta solução.")
         roteiro = v_rotas[0]
         roteiros_sel.append(roteiro)
-        placa = veiculo_map.get(vid, {}).get("placa", str(vid))
-        cap_parts.append(
-            f"{placa}: {roteiro['distancia_total_m'] / 1000:.1f} km, "
-            f"penal. {roteiro['prioridade_penalty']:.0f}"
-        )
-    st.markdown(
-        f"<p style='font-size: 1.1rem;'><strong>{' · '.join(cap_parts)}</strong></p>",
-        unsafe_allow_html=True,
-    )
 
-    deck = _build_map_multi_roteiros(detail, roteiros_sel, insumo_map)
+    deck = _build_map_multi_roteiros(detail, roteiros_sel, insumo_map, vid_color_map)
     st.pydeck_chart(deck, key=deck_key)
 
     rows = []
@@ -232,7 +327,22 @@ def render_solution_visualization(
         v_rotas = rotas_by_veiculo[vid]
         roteiro = v_rotas[0]
         placa = veiculo_map.get(vid, {}).get("placa", str(vid))
-        for order, iid in enumerate(_insumo_ids_ordered(roteiro), start=1):
+        ordered_ids = _insumo_ids_ordered(roteiro)
+        if not ordered_ids:
+            rows.append(
+                {
+                    "Veículo": placa,
+                    "Ordem": "—",
+                    "Remédio": "—",
+                    "Prioridade": "—",
+                    "Latitude": "—",
+                    "Longitude": "—",
+                    "Status": "Veiculo nao utilizado",
+                }
+            )
+            continue
+
+        for order, iid in enumerate(ordered_ids, start=1):
             ins = insumo_map.get(iid, {})
             rows.append(
                 {
@@ -242,6 +352,7 @@ def render_solution_visualization(
                     "Prioridade": ins.get("prioridade", "?"),
                     "Latitude": ins.get("latitude", "?"),
                     "Longitude": ins.get("longitude", "?"),
+                    "Status": "Utilizado",
                 }
             )
     st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
