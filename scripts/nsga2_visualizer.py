@@ -80,7 +80,7 @@ CONFIG = NSGA2Config(
 )
 
 # ── Load data ────────────────────────────────────────────────────────────────
-csv_path = os.path.join(os.path.dirname(__file__), "..", "data", "data.csv")
+csv_path = os.path.join(os.path.dirname(__file__), "..", "data", "entregas.csv")
 deliveries = get_deliveries_from_csv(csv_path)
 all_locations = [d[:2] for d in deliveries]
 
