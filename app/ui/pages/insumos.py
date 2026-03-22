@@ -35,9 +35,11 @@ with st.form("form_insumo", clear_on_submit=True):
     with col1:
         remedio = st.text_input("Remédio")
         latitude = st.number_input("Latitude", format="%.6f", value=-23.5505)
-        longitude = st.number_input("Longitude", format="%.6f", value=-46.6333)
+        volume_m3 = st.number_input("Volume (m³)", min_value=0.0, format="%.6f", value=0.00016)
     with col2:
         prioridade = st.selectbox("Prioridade", options=[1, 2, 3])
+        longitude = st.number_input("Longitude", format="%.6f", value=-46.6333)
+        peso_gr = st.number_input("Peso (g)", min_value=0.0, format="%.2f", value=25.0)
 
     submitted = st.form_submit_button("Cadastrar")
     if submitted:
@@ -50,6 +52,8 @@ with st.form("form_insumo", clear_on_submit=True):
                     "latitude": latitude,
                     "longitude": longitude,
                     "prioridade": prioridade,
+                    "volume_m3": volume_m3,
+                    "peso_gr": peso_gr,
                 })
                 get_insumos.clear()
                 st.success("Insumo cadastrado com sucesso!")
