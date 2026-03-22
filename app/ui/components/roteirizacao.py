@@ -219,7 +219,7 @@ def _vehicle_multiselect(
             )
 
             details = (
-                f"Distância: {dist_km:.1f} km\nPenalidade: {penalty:.0f}\Qtd. deInsumos: {total_insumos}"
+                f"Distância: {dist_km:.1f} km\nPenalidade: {penalty:.0f}\nQtd. deInsumos: {total_insumos}"
                 if has_route_metrics
                 else "Veiculo nao utilizado\nInsumos: 0"
             )
