@@ -170,6 +170,155 @@ class TestChatContextRoutesPeriod(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(paradas[0]["insumo_id"], 1)
         self.assertEqual(paradas[1]["insumo_id"], 2)
 
+    async def test_filters_by_data_programada_not_created_at(self) -> None:
+        """created_at dentro do intervalo não basta: a janela segue data_programada."""
+        async with self.Session() as session:
+            riz_mismatch = Roteirizacao(
+                id=10,
+                status="concluida",
+                origem_lat=-23.5505,
+                origem_lon=-46.6333,
+                config_algoritmo={},
+                veiculo_ids=[1],
+                insumo_ids=[1],
+                data_programada=date(2026, 3, 10),
+                created_at=datetime(2026, 3, 18, 12, 0, 0),
+            )
+            session.add(riz_mismatch)
+            await session.commit()
+
+        p = chat_routes._period_from_local_dates(
+            start_local=date(2026, 3, 18),
+            end_local=date(2026, 3, 18),
+            label="Hoje (test)",
+        )
+        async with self.Session() as session:
+            ctx = await chat_routes._context_for_routes_in_period(
+                db=session,
+                period=p,
+                entrega_limit=20,
+                veiculo_ids=[1],
+                filtro_explicito={"veiculo_ids": [1]},
+            )
+        ids = {r["entrega"]["id"] for r in ctx["rotas"]}
+        self.assertNotIn(10, ids)
+
+    async def test_null_data_programada_excluded_from_period(self) -> None:
+        async with self.Session() as session:
+            riz_null = Roteirizacao(
+                id=11,
+                status="concluida",
+                origem_lat=-23.5505,
+                origem_lon=-46.6333,
+                config_algoritmo={},
+                veiculo_ids=[1],
+                insumo_ids=[1],
+                data_programada=None,
+                created_at=datetime(2026, 3, 18, 12, 0, 0),
+            )
+            session.add(riz_null)
+            await session.commit()
+
+        p = chat_routes._period_from_local_dates(
+            start_local=date(2026, 3, 18),
+            end_local=date(2026, 3, 18),
+            label="Hoje (test)",
+        )
+        async with self.Session() as session:
+            ctx = await chat_routes._context_for_routes_in_period(
+                db=session,
+                period=p,
+                entrega_limit=20,
+                veiculo_ids=[1],
+                filtro_explicito={"veiculo_ids": [1]},
+            )
+        ids = {r["entrega"]["id"] for r in ctx["rotas"]}
+        self.assertNotIn(11, ids)
+
+    async def test_sugestao_proxima_data_quando_sem_rota_no_periodo(self) -> None:
+        async with self.Session() as session:
+            riz_future = Roteirizacao(
+                id=12,
+                status="concluida",
+                origem_lat=-23.5505,
+                origem_lon=-46.6333,
+                config_algoritmo={},
+                veiculo_ids=[1],
+                insumo_ids=[1],
+                data_programada=date(2026, 3, 25),
+                created_at=datetime(2026, 3, 1, 0, 0, 0),
+            )
+            session.add(riz_future)
+            await session.flush()
+            sol_f = Solucao(
+                roteirizacao_id=12,
+                fitness_distancia=50.0,
+                fitness_prioridade=0.05,
+                ranking=1,
+                objetivo_destaque="distancia",
+            )
+            session.add(sol_f)
+            await session.flush()
+            r_roteiro = Roteiro(
+                solucao_id=sol_f.id,
+                veiculo_id=1,
+                distancia_total_m=100.0,
+                prioridade_penalty=0.1,
+            )
+            session.add(r_roteiro)
+            await session.flush()
+            session.add(Parada(roteiro_id=r_roteiro.id, insumo_id=1, sequencia=1))
+            await session.commit()
+
+        p = chat_routes._period_from_local_dates(
+            start_local=date(2026, 3, 20),
+            end_local=date(2026, 3, 20),
+            label="Dia sem rota (test)",
+        )
+        async with self.Session() as session:
+            ctx = await chat_routes._context_for_routes_in_period(
+                db=session,
+                period=p,
+                entrega_limit=20,
+                veiculo_ids=[1],
+                filtro_explicito={"veiculo_ids": [1]},
+            )
+        self.assertEqual(len(ctx["rotas"]), 0)
+        prox = ctx.get("proxima_rota_sugerida")
+        self.assertIsNotNone(prox)
+        self.assertEqual(prox["roteirizacao_id"], 12)
+        self.assertEqual(prox["data_programada"], "2026-03-25")
+
+    def test_parse_data_referencia(self) -> None:
+        self.assertEqual(
+            chat_routes._parse_data_referencia_str("2026-04-22"),
+            date(2026, 4, 22),
+        )
+        self.assertEqual(
+            chat_routes._parse_data_referencia_str("22/04/2026"),
+            date(2026, 4, 22),
+        )
+        d = chat_routes._parse_data_referencia_str("22/04")
+        self.assertIsNotNone(d)
+        assert d is not None
+        self.assertEqual(d.month, 4)
+        self.assertEqual(d.day, 22)
+
+    def test_followup_date_input(self) -> None:
+        history = [
+            {"role": "user", "content": "minha rota veiculo 1"},
+            {
+                "role": "assistant",
+                "content": "Para qual data você quer ver a rota? Informe a data (DD/MM/AAAA).",
+            },
+        ]
+        out = chat_routes._detect_followup_date_input("25/04/2026", history)
+        self.assertIsNotNone(out)
+        assert out is not None
+        self.assertEqual(out.get("intent"), "rotas_minhas")
+        self.assertEqual(out.get("veiculo_id"), 1)
+        self.assertEqual(out.get("data_referencia"), "2026-04-25")
+
 
 if __name__ == "__main__":
     unittest.main()
