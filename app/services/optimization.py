@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Tuple
 
 from app.ga.distance_matrix import DistanceMatrix
 from app.ga.fitness import calculate_distance, weighted_inversion_penalty
 from app.ga.individual import Stop
+from app.ga.model.insumo_data import InsumoData
+from app.ga.model.parada_result import ParadaResult
+from app.ga.model.roteiro_result import RoteiroResult
+from app.ga.model.solucao_result import SolucaoResult
 from app.ga.nsga2 import NSGA2Config, Individual, evaluate, nsga2_generation
 from app.ga.nsga2.population import (
     generate_hybrid,
@@ -18,40 +21,6 @@ from app.ga.nsga2.population import (
 from app.ga.nsga2.sorting import fast_non_dominated_sort
 
 ORIGIN: Tuple[float, float] = (-23.5505, -46.6333)
-
-
-@dataclass
-class ParadaResult:
-    insumo_id: int
-    sequencia: int
-
-
-@dataclass
-class RoteiroResult:
-    veiculo_id: int
-    distancia_total_m: float
-    prioridade_penalty: float
-    paradas: list[ParadaResult]
-
-
-@dataclass
-class SolucaoResult:
-    # Fitness de distância em metros.
-    fitness_distancia: float
-    fitness_prioridade: float
-    ranking: int
-    objetivo_destaque: str | None
-    roteiros: list[RoteiroResult]
-
-
-@dataclass
-class InsumoData:
-    """Minimal supply data for optimization."""
-
-    id: int
-    latitude: float
-    longitude: float
-    prioridade: int
 
 
 def _assign_objetivo_destaque(unique: list[Individual]) -> list[str | None]:
@@ -97,7 +66,7 @@ def _assign_objetivo_destaque(unique: list[Individual]) -> list[str | None]:
     return labels
 
 
-def run_optimization(
+async def run_optimization(
     insumos: list[InsumoData],
     veiculo_ids: list[int],
     origin: Tuple[float, float] = ORIGIN,

@@ -1,4 +1,4 @@
-# Tech Challenge - Fase 2 — Otimização de Rota
+# Tech Challenge - Fase 2 — Otimização de Rota 🚚💊
 
 Sistema de otimização de rotas para distribuição de medicamentos utilizando **NSGA-II** (Non-dominated Sorting Genetic Algorithm II) para otimização multi-objetivo de rotas com múltiplos veículos.
 
@@ -6,7 +6,7 @@ O algoritmo otimiza simultaneamente dois objetivos conflitantes:
 - **Distância total** percorrida pela frota
 - **Penalidade de prioridade** — entregas de alta urgência devem ser realizadas primeiro
 
-## Estrutura do Projeto
+## 📂 Estrutura do Projeto
 
 ```
 ├── app/                    # Pacote principal da aplicação
@@ -66,11 +66,27 @@ O algoritmo otimiza simultaneamente dois objetivos conflitantes:
 
 ---
 
+# 🛠️ Tecnologias e Estabilidade
+Este projeto foi homologado para garantir compatibilidade com bibliotecas de IA e Visão Computacional:
+
+**Python:** 3.14 
+
+**Gerenciamento de Dependências:** pyproject.toml (Padrão PEP 621)
+
+**Ambiente Virtual:** .venv
+
 ---
 
-## Como executar com Docker
+## 🚀 Como executar com Docker
 
 Pré-requisito: [Docker](https://docs.docker.com/get-docker/) instalado.
+
+1. **Configurar variáveis:**
+
+```bash
+cp .env.example .env
+```
+2. **Subir os serviços:**
 
 ```bash
 docker compose up --build
@@ -82,7 +98,7 @@ docker compose up --build
 | Swagger   | http://localhost:8000/docs   |
 | UI        | http://localhost:8501        |
 
-Para encerrar:
+3. **Para encerrar:**
 
 ```bash
 docker compose down
@@ -90,27 +106,23 @@ docker compose down
 
 ---
 
-## Como executar localmente
+## 💻 Como executar localmente
 
-### Pré-requisitos
-
-```bash
-python3 -m venv ambiente_virtual
-source ambiente_virtual/bin/activate
-pip install -r requirements.txt
-export PYTHONPATH=.
-```
-
-`export PYTHONPATH=.` torna o pacote `app/` acessível para todos os scripts Python executados a partir da raiz do projeto. Deve ser executado sempre que abrir um novo terminal.
-
-> Para usar o visualizador Pygame, instale também: `pip install -r requirements-pygame.txt`
-
-Copie o arquivo de variáveis de ambiente:
+1. **Preparar Ambiente**
 
 ```bash
+python -m venv .venv
+source .venv/Scripts/activate  # No Git Bash
 cp .env.example .env
 ```
 
+2. **Instalação Dependências**
+
+```bash
+pip install -e ".[gui]"
+```
+
+3. **Execução** 
 ### API + UI juntos
 
 ```bash

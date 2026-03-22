@@ -41,6 +41,19 @@ def get_coordinates_from_csv(csv_path: str) -> List[Tuple[float, float]]:
             coordinates.append((lat, lon))
     return coordinates
 
+def get_csv_data(csv_path: str) -> List[Dict[str, str]]:
+    """
+    Read coordinates from a CSV file and return them as a list of dictionaries.
+
+    Parameters:
+    - csv_path (str): Path to the CSV file containing latitude and longitude columns.
+
+    Returns:
+    List[Dict[str, str]]: A list of dictionaries, each representing a row with column names as keys.
+    """
+    with open(csv_path, 'r') as file:
+        csv_reader = csv.DictReader(file)
+        return list(csv_reader)
 
 def _individual_distance(
     individual: Individual,

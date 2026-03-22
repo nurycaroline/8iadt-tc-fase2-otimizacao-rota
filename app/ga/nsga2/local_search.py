@@ -13,7 +13,7 @@ def two_opt_route(
     distance_matrix: DistanceMatrix,
 ) -> list[Stop]:
     """Improve a single route by repeatedly reversing segments that reduce total distance."""
-    if len(route) < 3:
+    if len(route) < 2:
         return list(route)
 
     def _route_distance(r: list[Stop]) -> float:
@@ -29,8 +29,8 @@ def two_opt_route(
 
     while improved:
         improved = False
-        for i in range(len(best) - 1):
-            for j in range(i + 2, len(best)):
+        for i in range(len(best)):
+            for j in range(i + 1, len(best)):
                 candidate = best[:i] + best[i : j + 1][::-1] + best[j + 1 :]
                 d = _route_distance(candidate)
                 if d < best_dist:
