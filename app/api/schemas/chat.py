@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -17,3 +17,7 @@ class ChatRequest(BaseModel):
 
 class ChatResponse(BaseModel):
     reply: str
+    map_payload: dict[str, Any] | None = Field(
+        default=None,
+        description="Opcional: dados para o Streamlit desenhar o mapa PyDeck (como na roteirização).",
+    )

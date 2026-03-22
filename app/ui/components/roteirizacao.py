@@ -326,7 +326,12 @@ def render_solution_visualization(
         roteiros_sel.append(roteiro)
 
     deck = _build_map_multi_roteiros(detail, roteiros_sel, insumo_map, vid_color_map)
-    st.pydeck_chart(deck, key=deck_key)
+    st.pydeck_chart(
+        deck,
+        key=deck_key,
+        height=500,
+        use_container_width=True,
+    )
 
     rows = []
     for vid in selected_vids:
@@ -362,3 +367,60 @@ def render_solution_visualization(
                 }
             )
     st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+
+
+def render_chat_map_payload(
+    payload: dict | None,
+    *,
+    key_prefix: str = "chat_map",
+) -> None:
+    """
+    Mapa PyDeck no chat, alinhado a `_build_map_multi_roteiros` / tela de roteirização.
+    `payload` vem do campo `map_payload` do POST `/chat`.
+    """
+    if not payload:
+        return
+    layers = payload.get("layers") or []
+    if not layers:
+        return
+    insumos_raw = payload.get("insumos") or {}
+    insumo_map: dict[int, dict] = {}
+    for k, v in insumos_raw.items():
+        try:
+            ik = int(k)
+        except (TypeError, ValueError):
+            continue
+        insumo_map[ik] = v
+    st.subheader("Mapa da rota")
+    if len(layers) == 1:
+        _render_chat_map_single_layer(layers[0], insumo_map, f"{key_prefix}_0")
+    else:
+        tab_labels = [str(L.get("label") or f"Entrega {i}") for i, L in enumerate(layers)]
+        tabs = st.tabs(tab_labels)
+        for i, tab in enumerate(tabs):
+            with tab:
+                _render_chat_map_single_layer(layers[i], insumo_map, f"{key_prefix}_{i}")
+
+
+def _render_chat_map_single_layer(
+    layer: dict,
+    insumo_map: dict[int, dict],
+    deck_key: str,
+) -> None:
+    roteiros = layer.get("roteiros") or []
+    if not roteiros:
+        st.caption("Sem dados de roteiro para o mapa.")
+        return
+    detail = {
+        "origem_lat": layer["origem_lat"],
+        "origem_lon": layer["origem_lon"],
+    }
+    vids = sorted({r["veiculo_id"] for r in roteiros})
+    vid_color_map = {vid: _PATH_PALETTE[idx % len(_PATH_PALETTE)] for idx, vid in enumerate(vids)}
+    deck = _build_map_multi_roteiros(detail, roteiros, insumo_map, vid_color_map)
+    st.pydeck_chart(
+        deck,
+        key=deck_key,
+        height=500,
+        use_container_width=True,
+    )

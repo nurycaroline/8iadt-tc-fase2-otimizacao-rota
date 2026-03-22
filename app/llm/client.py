@@ -16,7 +16,9 @@ CONTEXTO_SISTEMA = (
     "Suas respostas devem ser claras, objetivas e em português brasileiro. "
     "Medicamentos podem ter prioridades diferentes e o sistema pode operar com um ou múltiplos veículos. "
     "Não existe cadastro de motorista ou pessoa: quando o usuário disser 'eu', 'minhas', 'motorista' ou equivalente, "
-    "os dados são sempre filtrados por veículo (veiculo_id ou placa)."
+    "os dados são sempre filtrados por veículo (veiculo_id ou placa). "
+    "Em consultas de rotas por data programada, não mencione nem interprete status de roteirização (pendente, concluída, etc.): "
+    "isso não descreve se ainda há entrega a cumprir no dia; use apenas data programada, veículo e paradas."
 )
 
 INSTRUCOES = (

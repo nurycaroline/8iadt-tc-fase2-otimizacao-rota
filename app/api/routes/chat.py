@@ -6,6 +6,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends  # type: ignore
+from fastapi.encoders import jsonable_encoder
 from sqlalchemy import and_, select  # type: ignore
 from sqlalchemy.ext.asyncio import AsyncSession  # type: ignore
 from sqlalchemy.orm import selectinload  # type: ignore
@@ -335,22 +336,6 @@ def _created_to_local_date_str(created_at: datetime | str | None) -> str:
     return local.strftime("%d/%m/%Y")
 
 
-def _humanize_roteirizacao_status(status: str | None) -> str:
-    if not status:
-        return "—"
-    s = status.strip().lower()
-    mapping = {
-        "pendente": "Pendente",
-        "concluida": "Concluído",
-        "concluída": "Concluído",
-        "concluído": "Concluído",
-        "concluido": "Concluído",
-        "em_andamento": "Em andamento",
-        "erro": "Erro",
-    }
-    return mapping.get(s, status.capitalize())
-
-
 def _humanize_objetivo_sol(objetivos: set[str | None]) -> str:
     """Frase curta para exibição (ex.: Otimizado por distância)."""
     objs = {o for o in objetivos if o}
@@ -370,13 +355,12 @@ def _humanize_objetivo_sol(objetivos: set[str | None]) -> str:
 
 
 def _build_exibicao_simplificada_rotas_periodo(rotas_enriquecidas: list[dict]) -> dict | None:
-    """Layout Markdown com tabelas para o chat (Veículo / Data / Status / Entregas / Solução)."""
+    """Layout Markdown com tabelas para o chat (Veículo / Data / Entregas / Solução)."""
     if not rotas_enriquecidas:
         return None
     agg: dict[int, dict[str, Any]] = {}
     for item in rotas_enriquecidas:
         riz_id = item["entrega"]["id"]
-        st = item["entrega"]["status"]
         data_fmt = (item["entrega"].get("data_programada_fmt") or "").strip() or "—"
         for rt in item["rotas_top"]:
             vid = rt["veiculo_id"]
@@ -387,15 +371,12 @@ def _build_exibicao_simplificada_rotas_periodo(rotas_enriquecidas: list[dict]) -
                     "placa": placa,
                     "veiculo_id": vid,
                     "riz_ids": set(),
-                    "statuses": set(),
                     "datas_locais": set(),
                     "objetivos": set(),
                 }
             a = agg[vid]
             a["placa"] = placa
             a["riz_ids"].add(riz_id)
-            if st is not None:
-                a["statuses"].add(st)
             a["datas_locais"].add(data_fmt)
             if od:
                 a["objetivos"].add(od)
@@ -408,13 +389,6 @@ def _build_exibicao_simplificada_rotas_periodo(rotas_enriquecidas: list[dict]) -
         ids_sorted = sorted(g["riz_ids"])
         ds = sorted(g["datas_locais"])
         data_val = ds[0] if len(ds) == 1 else ", ".join(ds)
-        stset = g["statuses"]
-        if len(stset) == 1:
-            status_line = _humanize_roteirizacao_status(next(iter(stset)))
-        elif not stset:
-            status_line = "—"
-        else:
-            status_line = " / ".join(sorted(_humanize_roteirizacao_status(x) for x in stset))
         entregas_val = ", ".join(f"#{i}" for i in ids_sorted)
         sol = _humanize_objetivo_sol(g["objetivos"])
 
@@ -423,7 +397,6 @@ def _build_exibicao_simplificada_rotas_periodo(rotas_enriquecidas: list[dict]) -
             f"| Campo | Valor |\n"
             f"|-------|-------|\n"
             f"| **Data** | {data_val} |\n"
-            f"| **Status** | {status_line} |\n"
             f"| **Entregas** | {entregas_val} |\n"
             f"| **Solução** | {sol} |"
         )
@@ -433,7 +406,6 @@ def _build_exibicao_simplificada_rotas_periodo(rotas_enriquecidas: list[dict]) -
                 "veiculo_placa": placa,
                 "veiculo_id": vid,
                 "data_referencia": data_val,
-                "status": status_line,
                 "ids_entrega_roteirização": ids_sorted,
                 "solucao": sol,
             }
@@ -446,18 +418,20 @@ def _build_exibicao_simplificada_rotas_periodo(rotas_enriquecidas: list[dict]) -
 def _compose_rotas_periodo_reply(ctx: dict) -> str:
     ex = ctx.get("exibicao_simplificada") or {}
     body = ex.get("texto_formatado") or ""
-    periodo = (ctx.get("periodo_considerado") or {}).get("label", "N/A")
     base = ctx.get("base_usada") or {}
     n = base.get("entregas_encontradas")
     filtro = ctx.get("filtro_explicito") or base.get("filtro_explicito")
     filtro_txt = _format_filtro_veiculo_legivel(filtro)
 
-    footer_rows: list[str] = [f"| **Período** | {periodo} |"]
+    # Não repetir data/período aqui: a coluna **Data** da tabela acima já cobre isso.
+    footer_rows: list[str] = []
     if n is not None:
         footer_rows.append(f"| **Entregas** | {n} encontrada(s) |")
     if filtro_txt:
         footer_rows.append(f"| **Filtro** | {filtro_txt} |")
 
+    if not footer_rows:
+        return body
     footer = (
         "\n---\n\n"
         "| Info | Detalhe |\n"
@@ -467,6 +441,109 @@ def _compose_rotas_periodo_reply(ctx: dict) -> str:
     return f"{body}\n{footer}"
 
 
+def _safe_coord_float(val: Any) -> float | None:
+    """Converte coordenada para float JSON-safe (evita numpy / None)."""
+    if val is None:
+        return None
+    try:
+        x = float(val)
+    except (TypeError, ValueError):
+        return None
+    if x != x:  # NaN
+        return None
+    return x
+
+
+def _centroid_paradas_rotas_top(rtops: list[dict]) -> tuple[float, float] | None:
+    """Fallback quando origem da roteirização não veio no payload."""
+    lats: list[float] = []
+    lons: list[float] = []
+    for rt in rtops:
+        for p in rt.get("paradas") or []:
+            lat = _safe_coord_float(p.get("latitude"))
+            lon = _safe_coord_float(p.get("longitude"))
+            if lat is not None and lon is not None:
+                lats.append(lat)
+                lons.append(lon)
+    if not lats:
+        return None
+    return sum(lats) / len(lats), sum(lons) / len(lons)
+
+
+def _map_payload_for_chat_context(ctx: dict | None) -> dict | None:
+    """
+    Monta dados para o mapa PyDeck no chat (mesma lógica visual da roteirização).
+    Usa origem da roteirização; se faltar, usa o centróide das paradas.
+    """
+    if not ctx:
+        return None
+    t = ctx.get("tipo_resposta")
+    if t not in ("rotas_periodo", "programacao_entregas"):
+        return None
+    rotas = ctx.get("rotas") or []
+    if not rotas:
+        return None
+    layers: list[dict[str, Any]] = []
+    insumos_merge: dict[str, dict[str, Any]] = {}
+    for block in rotas:
+        ent = block.get("entrega") or {}
+        rtops = block.get("rotas_top") or []
+        origem_lat = _safe_coord_float(ent.get("origem_lat"))
+        origem_lon = _safe_coord_float(ent.get("origem_lon"))
+        if origem_lat is None or origem_lon is None:
+            cen = _centroid_paradas_rotas_top(rtops)
+            if cen is not None:
+                origem_lat, origem_lon = cen[0], cen[1]
+            else:
+                continue
+        roteiros_norm: list[dict[str, Any]] = []
+        has_any_stop = False
+        for rt in rtops:
+            paradas_norm: list[dict[str, Any]] = []
+            for p in rt.get("paradas") or []:
+                iid = p.get("insumo_id")
+                if iid is None:
+                    continue
+                seq = p.get("ordem")
+                if seq is None:
+                    seq = p.get("sequencia")
+                if seq is None:
+                    continue
+                paradas_norm.append({"sequencia": int(seq), "insumo_id": int(iid)})
+                has_any_stop = True
+                sk = str(iid)
+                if sk not in insumos_merge:
+                    lat = _safe_coord_float(p.get("latitude"))
+                    lon = _safe_coord_float(p.get("longitude"))
+                    insumos_merge[sk] = {
+                        "latitude": lat,
+                        "longitude": lon,
+                        "remedio": p.get("remedio"),
+                        "prioridade": p.get("prioridade"),
+                    }
+            paradas_norm.sort(key=lambda x: x["sequencia"])
+            roteiros_norm.append({"veiculo_id": int(rt["veiculo_id"]), "paradas": paradas_norm})
+        if not has_any_stop:
+            continue
+        rid = ent.get("id")
+        label = f"Roteirização #{rid}" if rid is not None else "Rota"
+        dp = ent.get("data_programada_fmt") or ""
+        if dp and dp != "—":
+            label = f"{label} · {dp}"
+        layers.append(
+            {
+                "entrega_id": rid,
+                "label": label,
+                "origem_lat": origem_lat,
+                "origem_lon": origem_lon,
+                "roteiros": roteiros_norm,
+            }
+        )
+    if not layers:
+        return None
+    return jsonable_encoder({"layers": layers, "insumos": insumos_merge})
+
+
 def _maybe_reply_rotas_simplificado(ctx: dict) -> ChatResponse | None:
     t = ctx.get("tipo_resposta")
     if t not in ("rotas_periodo", "programacao_entregas"):
@@ -474,7 +551,10 @@ def _maybe_reply_rotas_simplificado(ctx: dict) -> ChatResponse | None:
     ex = ctx.get("exibicao_simplificada") or {}
     if not ex.get("texto_formatado"):
         return None
-    return ChatResponse(reply=_compose_rotas_periodo_reply(ctx))
+    return ChatResponse(
+        reply=_compose_rotas_periodo_reply(ctx),
+        map_payload=_map_payload_for_chat_context(ctx),
+    )
 
 
 def _request_history_as_dicts(request: ChatRequest) -> list[dict[str, str]] | None:
@@ -498,12 +578,18 @@ async def _run_logistica_and_reply(
     if _should_skip_second_llm(ctx):
         direct = _direct_reply_from_tool_ctx(ctx)
         if direct is not None:
-            return ChatResponse(reply=direct)
+            return ChatResponse(
+                reply=direct,
+                map_payload=_map_payload_for_chat_context(ctx),
+            )
         return ChatResponse(
             reply="Não foi possível montar uma resposta. Tente informar veículo ou placa."
         )
     text = llm_service.generate_llm_response(user_input, ctx, history=history)
-    return ChatResponse(reply=text)
+    return ChatResponse(
+        reply=text,
+        map_payload=_map_payload_for_chat_context(ctx),
+    )
 
 
 @router.get("")
@@ -582,12 +668,18 @@ async def post(request: ChatRequest, db: AsyncSession = Depends(get_db)):
     if text is None:
         direct = _direct_reply_from_tool_ctx(tool_ctx)
         if direct is not None:
-            return ChatResponse(reply=direct)
+            return ChatResponse(
+                reply=direct,
+                map_payload=_map_payload_for_chat_context(tool_ctx),
+            )
         return ChatResponse(
             reply="Não foi possível montar uma resposta. Tente reformular com período e, se aplicável, veículo ou placa."
         )
 
-    return ChatResponse(reply=text)
+    return ChatResponse(
+        reply=text,
+        map_payload=_map_payload_for_chat_context(tool_ctx),
+    )
 
 
 def _should_direct_to_ui(lowered: str) -> bool:
@@ -1635,12 +1727,13 @@ async def _context_for_routes_in_period(
             {
                 "entrega": {
                     "id": riz.id,
-                    "status": riz.status,
                     "created_at": riz.created_at.isoformat(),
                     "data_programada": riz.data_programada.isoformat() if riz.data_programada else None,
                     "data_programada_fmt": (
                         riz.data_programada.strftime("%d/%m/%Y") if riz.data_programada else "—"
                     ),
+                    "origem_lat": riz.origem_lat,
+                    "origem_lon": riz.origem_lon,
                 },
                 "rotas_top": sorted(rotas_por_riz.get(riz.id, []), key=lambda x: x["veiculo_id"]),
             }
@@ -1743,7 +1836,6 @@ async def _context_for_roteirizacao_summary(db: AsyncSession, riz: Roteirizacao)
         "base_usada": {"roteirizacao_id": riz.id, "rotas_usadas": "solução ranking 1"},
         "entrega": {
             "id": riz.id,
-            "status": riz.status,
             "created_at": riz.created_at.isoformat(),
             "data_programada": riz.data_programada.isoformat() if riz.data_programada else None,
         },
