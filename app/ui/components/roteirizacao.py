@@ -154,6 +154,7 @@ def _vehicle_multiselect(
             has_route_metrics = has_stops and (
                 "distancia_total_m" in roteiro and "prioridade_penalty" in roteiro
             )
+            total_insumos = len(roteiro.get("paradas") or [])
             dist_km = float(roteiro.get("distancia_total_m", 0.0)) / 1000
             penalty = float(roteiro.get("prioridade_penalty", 0.0))
             cb_key = f"roteirizacao_veh_card_{context_key}_sol{sol_idx}_vid{vid}"
@@ -164,9 +165,10 @@ def _vehicle_multiselect(
                         (
                             "<div style='background: rgba(128,128,128,0.35);"
                             "border: 1px solid rgba(140,140,140,0.9);"
-                            "border-radius: 0.6rem; padding: 0.75rem; min-height: 92px;'>"
+                            "border-radius: 0.6rem; padding: 0.55rem 0.65rem;"
+                            "min-height: 92px; height: 92px; min-width: 200px; margin: 0;'>"
                             f"<p style='margin:0; color:#E5E7EB; line-height:1.25;'>"
-                            f"{placa} · #{vid}<br/>Veiculo nao utilizado"
+                            f"#{vid} · {placa}<br/>Veiculo nao utilizado"
                             "</p>"
                             "</div>"
                         ),
@@ -191,6 +193,8 @@ def _vehicle_multiselect(
                     padding: 0.55rem 0.65rem !important;
                     min-height: 92px !important;
                     height: 92px !important;
+                    min-width: 200px !important;
+                    margin: 0 !important;
                 }}
                 .st-key-{cb_key} [data-testid="stCheckbox"] label {{
                     width: 100% !important;
@@ -215,11 +219,11 @@ def _vehicle_multiselect(
             )
 
             details = (
-                f"Distância: {dist_km:.1f} km\nPenalidade: {penalty:.0f}"
+                f"Distância: {dist_km:.1f} km\nPenalidade: {penalty:.0f}\Qtd. deInsumos: {total_insumos}"
                 if has_route_metrics
-                else "Veiculo nao utilizado"
+                else "Veiculo nao utilizado\nInsumos: 0"
             )
-            label = f"{placa} · #{vid}\n{details}"
+            label = f"#{vid} · {placa}\n{details}"
             with cols[col_idx]:
                 checked = st.checkbox(label, key=cb_key)
             if checked:
