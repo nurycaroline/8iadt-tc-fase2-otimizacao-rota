@@ -2,8 +2,6 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-# O servidor não persiste conversas; o cliente envia `history` a cada requisição.
-
 
 class ChatMessage(BaseModel):
     role: Literal["user", "assistant"]
