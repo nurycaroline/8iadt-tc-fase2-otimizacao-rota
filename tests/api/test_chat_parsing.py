@@ -44,6 +44,28 @@ class TestChatParsing(unittest.TestCase):
         self.assertTrue(chat_routes._is_routes_query_request("quais as minhas rotas de hoje"))
         self.assertFalse(chat_routes._is_routes_query_request("me manda um relatorio"))
 
+    def test_should_direct_to_ui_not_entregas_false_positive(self) -> None:
+        # Antes: substring "ga" casava com "entreg**as**" e mandava para a UI de otimização.
+        self.assertFalse(chat_routes._should_direct_to_ui("lista de entregas de hoje"))
+        self.assertFalse(
+            chat_routes._should_direct_to_ui(
+                "me manda um relatório de todas as entregas registradas"
+            )
+        )
+
+    def test_should_direct_to_ui_ga_rodar_word_boundary(self) -> None:
+        self.assertTrue(chat_routes._should_direct_to_ui("usa o ga pra otimizar"))
+        self.assertTrue(chat_routes._should_direct_to_ui("quero rodar o algoritmo"))
+
+    def test_heuristic_relatorio_entregas(self) -> None:
+        h = chat_routes._heuristic_relatorio_args(
+            "Me manda um relatório de todas as entregas registradas"
+        )
+        self.assertIsNotNone(h)
+        assert h is not None
+        self.assertEqual(h["intent"], "programacao_entregas")
+        self.assertEqual(h["periodo"], "ultimos_12_meses")
+
     @patch.object(chat_routes, "_sao_paulo_now")
     def test_parse_routes_period_today_tomorrow_nextweek(self, mock_now) -> None:
         fixed = datetime(2026, 3, 18, 12, 0, 0, tzinfo=ZoneInfo("America/Sao_Paulo"))

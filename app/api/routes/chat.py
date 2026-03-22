@@ -60,6 +60,61 @@ def _infer_periodo_key_from_text(lowered: str) -> str:
     return "hoje"
 
 
+def _infer_periodo_para_relatorio(lowered: str) -> str:
+    """Período padrão para relatórios/listagens (dados já no banco)."""
+    if "hoje" in lowered:
+        return "hoje"
+    if "amanhã" in lowered or "manha" in lowered:
+        return "amanha"
+    if "ontem" in lowered:
+        return "ontem"
+    if "semana" in lowered:
+        return "semana_corrente"
+    if any(
+        x in lowered
+        for x in (
+            "todas as entregas",
+            "todas entregas",
+            "entregas registradas",
+            "entregas cadastradas",
+            "lista de entregas",
+            "entregas programadas",
+            "completo",
+        )
+    ) or ("todas" in lowered and "entregas" in lowered):
+        return "ultimos_12_meses"
+    return "semana_corrente"
+
+
+def _heuristic_relatorio_args(user_input: str) -> dict | None:
+    """
+    Pedidos explícitos de relatório/listagem → consulta ao banco (não confundir com gerar rotas na UI).
+    Ex.: 'relatório de todas as entregas registradas' → programacao_entregas + janela ampla.
+    """
+    lowered = user_input.lower()
+    if "relatório" not in lowered and "relatorio" not in lowered:
+        return None
+    periodo = _infer_periodo_para_relatorio(lowered)
+    listagem = any(
+        p in lowered
+        for p in (
+            "todas as entregas",
+            "todas entregas",
+            "entregas registradas",
+            "entregas cadastradas",
+            "lista de entregas",
+            "entregas programadas",
+        )
+    ) or ("todas" in lowered and "entregas" in lowered)
+    if listagem:
+        return {"intent": "programacao_entregas", "periodo": periodo}
+    return {
+        "intent": "relatorio",
+        "periodo": periodo,
+        "relatorio_tipo": "diario_semanal_combinado",
+    }
+
+
 def _heuristic_logistica_args(user_input: str) -> dict | None:
     """
     Evita que o modelo responda em texto sem chamar a tool em perguntas claras de rota.
@@ -468,6 +523,13 @@ async def post(request: ChatRequest, db: AsyncSession = Depends(get_db)):
     if _should_direct_to_ui(lowered):
         return ChatResponse(reply=_build_ui_instructions_message())
 
+    # Relatório / listagem de entregas já registradas → consulta ao banco (não é "gerar rota" na UI).
+    rel_heur = _heuristic_relatorio_args(user_input)
+    if rel_heur is not None:
+        return await _run_logistica_and_reply(
+            db, user_input=user_input, args=rel_heur, history=history
+        )
+
     # Perguntas inequívocas de "minha(s) rota(s)" → consulta direta ao banco (evita o modelo pedir
     # esclarecimento em modo AUTO sem chamar a tool).
     heur = _heuristic_logistica_args(user_input)
@@ -503,8 +565,13 @@ async def post(request: ChatRequest, db: AsyncSession = Depends(get_db)):
     if simp is not None:
         return simp
 
-    # Se o modelo não chamou a tool e só pediu esclarecimento, tenta o mesmo heurístico.
+    # Se o modelo não chamou a tool e só pediu esclarecimento, tenta heurísticos.
     if tool_ctx.get("tipo_resposta") == "sem_tool" and text:
+        rel2 = _heuristic_relatorio_args(user_input)
+        if rel2 is not None:
+            return await _run_logistica_and_reply(
+                db, user_input=user_input, args=rel2, history=history
+            )
         heur2 = _heuristic_logistica_args(user_input)
         if heur2 is not None:
             return await _run_logistica_and_reply(
@@ -524,6 +591,9 @@ async def post(request: ChatRequest, db: AsyncSession = Depends(get_db)):
 
 
 def _should_direct_to_ui(lowered: str) -> bool:
+    # Relatórios e listagens usam dados do banco — nunca redirecionar para a tela de otimização.
+    if "relatório" in lowered or "relatorio" in lowered:
+        return False
     keywords = [
         "otimizar",
         "otimização",
@@ -537,11 +607,15 @@ def _should_direct_to_ui(lowered: str) -> bool:
         "algoritmo",
         "algoritmo genético",
         "genético",
-        "ga",
-        "ga ",
-        "rodar",
     ]
-    return any(k in lowered for k in keywords)
+    if any(k in lowered for k in keywords):
+        return True
+    # Palavras inteiras — substring "ga" casava com "entreg**as**" e disparava a UI errada.
+    if re.search(r"\bga\b", lowered):
+        return True
+    if re.search(r"\brodar\b", lowered):
+        return True
+    return False
 
 
 def _build_ui_instructions_message() -> str:
@@ -1354,10 +1428,11 @@ async def _execute_logistica_tool(db: AsyncSession, args: dict, user_input: str)
         return await _context_for_roteirizacao_summary(db, latest)
 
     vfinal = veiculo_ids if veiculo_ids else None
+    route_limit = 80 if intent in ("rotas_todas", "programacao_entregas") else 20
     ctx = await _context_for_routes_in_period(
         db=db,
         period=period,
-        entrega_limit=20,
+        entrega_limit=route_limit,
         veiculo_ids=vfinal,
         filtro_explicito={"veiculo_ids": vfinal, "placa": placa},
     )

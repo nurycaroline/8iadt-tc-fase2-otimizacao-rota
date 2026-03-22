@@ -34,7 +34,7 @@ CONSULTAR_BASE_LOGISTICA_DECL = FunctionDeclaration(
                     "rotas_veiculo: rotas de um veículo específico (exige veiculo_id ou placa); "
                     "programacao_entregas: mesma base de rotas/paradas no período; "
                     "estatisticas: contagens, medicamentos, prioridades; "
-                    "relatorio: relatórios diário/semanal ou por dimensão; "
+                    "relatorio: relatórios com métricas (diário/semanal/agregados) sobre dados já salvos — não é criar rota na UI; "
                     "instrucoes_motorista: instruções de rota (usa roteirizacao_id se informado, senão última); "
                     "resumo_roteirizacao: resumo de uma roteirização (roteirizacao_id) ou última disponível; "
                     "sugestoes_melhoria: dados para sugerir melhorias nas rotas."
