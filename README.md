@@ -145,6 +145,16 @@ streamlit run app/ui/Home.py --server.port=8501
 
 ---
 
+## Chat
+Para usar o chat é necessário usar um api key do gemini no `.env`.
+- Duplique o arquivo `.env.example`e renomeie-o para .env.
+
+Para criar uma key para testar, basta entrar no site `aistudio.google.com/app`, logar, clicar em Dashboard, criar um Projeto e criar gratuitamente uma chave de API.
+
+Após criar a chave, cole-a na variável de ambiente `GEMINI_API_KEY`.
+
+---
+
 ## Endpoints da API
 
 Documentação interativa disponível em http://localhost:8000/docs (Swagger UI).
