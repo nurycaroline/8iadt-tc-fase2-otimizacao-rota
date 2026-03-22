@@ -12,12 +12,15 @@ from app.db.models import Parada, Roteiro, Roteirizacao, Solucao
 from app.db.repositories import roteirizacao_repo
 from app.db.repositories.insumo_repo import get_insumos
 from app.db.repositories.veiculo_repo import get_veiculos
+from app.ga.model.insumo_data import InsumoData
+from app.ga.model.veiculo_data import VeiculoData
 from app.ga.nsga2.config import NSGA2Config
+from app.ga.tps_multi.tps_config import TPSConfig
 from app.services.optimization import (
     ORIGIN,
-    InsumoData,
     run_optimization,
 )
+from app.services.tsp_optimization import tsp_run_optimization
 
 router = APIRouter(prefix="/roteirizacoes", tags=["roteirizacoes"])
 
@@ -39,13 +42,23 @@ async def get_roteirizacao(roteirizacao_id: int, db: AsyncSession = Depends(get_
 async def otimizar_roteirizacao(body: RoteirizacaoCreate, db: AsyncSession = Depends(get_db)):
     all_veiculos = await get_veiculos(db)
     veiculo_map = {v.id: v for v in all_veiculos}
+    veiculo_data_tsp: list[VeiculoData] = []
     for vid in body.veiculo_ids:
+        veic = veiculo_map.get(vid)
         if vid not in veiculo_map:
-            raise HTTPException(status_code=404, detail=f"Veículo {vid} não encontrado")
+            raise HTTPException(status_code=404, detail=f"Veículo {veic} não encontrado")
+        veiculo_data_tsp.append(
+            VeiculoData(
+                id=int(veic.id),
+                capacidade_kg=float(veic.capacidade_kg),
+                volume_m3=float(veic.volume_m3)
+            )
+        )
 
     all_insumos = await get_insumos(db)
     insumo_map = {i.id: i for i in all_insumos}
     insumo_data_list: list[InsumoData] = []
+    insumo_data_tsp: list[InsumoData] = []
     for iid in body.insumo_ids:
         ins = insumo_map.get(iid)
         if ins is None:
@@ -58,9 +71,22 @@ async def otimizar_roteirizacao(body: RoteirizacaoCreate, db: AsyncSession = Dep
                 prioridade=ins.prioridade,
             )
         )
+        insumo_data_tsp.append(
+            InsumoData(
+                id=ins.id,
+                latitude=ins.latitude,
+                longitude=ins.longitude,
+                prioridade=ins.prioridade,
+                volume_m3=ins.volume_m3,
+                peso_gr=ins.peso_gr
+            )
+        )
 
     config = NSGA2Config()
-    pareto = run_optimization(insumo_data_list, body.veiculo_ids, origin=ORIGIN, config=config)
+    pareto = await run_optimization(insumo_data_list, body.veiculo_ids, origin=ORIGIN, config=config)
+
+    config_tsp = TPSConfig()
+    pareto_tsp = await tsp_run_optimization(insumo_data_tsp, veiculo_data_tsp, origin=ORIGIN, config=config_tsp)
 
     roteirizacao = Roteirizacao(
         status="executando",
@@ -89,6 +115,24 @@ async def otimizar_roteirizacao(body: RoteirizacaoCreate, db: AsyncSession = Dep
                 rot.paradas.append(Parada(insumo_id=pr.insumo_id, sequencia=pr.sequencia))
             sol.roteiros.append(rot)
         roteirizacao.solucoes.append(sol)
+
+    for sr_tsp in pareto_tsp:
+        sol_tsp = Solucao(
+            fitness_distancia=sr_tsp.fitness_distancia,
+            fitness_prioridade=sr_tsp.fitness_prioridade,
+            ranking=sr_tsp.ranking,
+            objetivo_destaque=sr_tsp.objetivo_destaque,
+        )
+        for rr_tsp in sr_tsp.roteiros:
+            rot_tsp = Roteiro(
+                veiculo_id=rr_tsp.veiculo_id,
+                distancia_total_m=rr_tsp.distancia_total_m,
+                prioridade_penalty=rr_tsp.prioridade_penalty,
+            )
+            for pr in rr_tsp.paradas:
+                rot_tsp.paradas.append(Parada(insumo_id=pr.insumo_id, sequencia=pr.sequencia))
+            sol_tsp.roteiros.append(rot_tsp)
+        roteirizacao.solucoes.append(sol_tsp)
 
     db.add(roteirizacao)
     await db.commit()

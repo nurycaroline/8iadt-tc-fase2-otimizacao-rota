@@ -11,6 +11,8 @@ def _order_crossover_stops(sequence1: list[Gene], sequence2: list[Gene]) -> list
     the positions of a sub-segment from sequence1.
     """
     length = len(sequence1)
+    if length < 2:
+        return sequence1[:]
     start = random.randint(0, length - 1)
     end = random.randint(start + 1, length)
 

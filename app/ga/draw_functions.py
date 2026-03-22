@@ -124,6 +124,8 @@ def draw_paths(screen: pygame.Surface, path: List[Tuple[int, int]], rgb_color: T
     - rgb_color (Tuple[int, int, int]): RGB values for the color of the path.
     - width (int): Width of the path lines (default is 1).
     """
+    if len(path) < 2:
+        return
     pygame.draw.lines(screen, rgb_color, True, path, width=width)
 
 

@@ -253,11 +253,13 @@ def render_solution_visualization(
             "distancia": "📏",
             "prioridade": "🚨",
             "equilibrada": "⚖️",
+            "tsp": "🚗🚕🚙",
         }
         objetivo_label_map = {
             "distancia": "Distância",
             "prioridade": "Prioridade",
             "equilibrada": "Equilibrada",
+            "tsp": "TSP Multi",
         }
         emoji = emoji_map.get(d, "📍")
         objetivo_label = objetivo_label_map.get(d, "")

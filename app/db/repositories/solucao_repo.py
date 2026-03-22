@@ -12,6 +12,8 @@ async def get_best_by_objective(
 ) -> list[Solucao]:
     if objetivo == "equilibrada":
         tags = ["equilibrada"]
+    elif objetivo == "tsp":
+        tags = ["tsp"]
     else:
         tags = [objetivo]
         if objetivo in ("distancia", "prioridade"):

@@ -21,6 +21,8 @@ async def seed_insumos(db: AsyncSession) -> None:
                 longitude=float(row["longitude"]),
                 remedio=row["remedio"],
                 prioridade=int(row["prioridade"]),
+                volume_m3=float(row["volume_m3"]),
+                peso_gr=float(row["peso_gr"])
             )
             db.add(insumo)
     await db.commit()

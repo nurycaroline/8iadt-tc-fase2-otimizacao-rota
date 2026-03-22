@@ -12,3 +12,5 @@ class Insumo(Base):
     longitude: Mapped[float] = mapped_column(Float, nullable=False)
     remedio: Mapped[str] = mapped_column(String, nullable=False)
     prioridade: Mapped[int] = mapped_column(Integer, nullable=False)
+    volume_m3: Mapped[float] = mapped_column(Float, nullable=True)
+    peso_gr: Mapped[float] = mapped_column(Float, nullable=True)

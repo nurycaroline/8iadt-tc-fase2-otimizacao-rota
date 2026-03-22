@@ -6,7 +6,8 @@ class InsumoBase(BaseModel):
     longitude: float
     remedio: str
     prioridade: int
-
+    volume_m3: float
+    peso_gr: float
 
 class InsumoCreate(InsumoBase):
     pass
