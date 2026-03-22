@@ -15,3 +15,5 @@ class Parada(Base):
     sequencia: Mapped[int] = mapped_column(Integer, nullable=False)
 
     roteiro: Mapped["Roteiro"] = relationship("Roteiro", back_populates="paradas")
+
+# parada faz linka o insumo com o roteiro e a roteirização

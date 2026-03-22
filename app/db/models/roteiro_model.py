@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 
 
 class Roteiro(Base):
-    __tablename__ = "roteiros"
+    __tablename__ = "roteiros" # cada roteiro é um veículo com paradas
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     solucao_id: Mapped[int] = mapped_column(Integer, ForeignKey("solucoes.id"), nullable=False)
@@ -26,4 +26,4 @@ class Roteiro(Base):
         "Parada",
         back_populates="roteiro",
         cascade="all, delete-orphan",
-    )
+    ) # 
