@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_db
@@ -9,8 +9,12 @@ router = APIRouter(prefix="/insumos", tags=["insumos"])
 
 
 @router.get("/", response_model=list[InsumoResponse])
-async def list_insumos(db: AsyncSession = Depends(get_db)):
-    return await insumo_repo.get_insumos(db)
+async def list_insumos(
+    cidade: str | None = Query(default=None),
+    db: AsyncSession = Depends(get_db),
+):
+    cidade_normalizada = cidade.strip().lower() if cidade else None
+    return await insumo_repo.get_insumos(db, cidade=cidade_normalizada)
 
 
 @router.get("/{insumo_id}", response_model=InsumoResponse)

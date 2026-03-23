@@ -17,12 +17,26 @@ from app.ga.model.veiculo_data import VeiculoData
 from app.ga.nsga2.config import NSGA2Config
 from app.ga.tps_multi.tps_config import TPSConfig
 from app.services.optimization import (
-    ORIGIN,
     run_optimization,
 )
 from app.services.tsp_optimization import tsp_run_optimization
 
 router = APIRouter(prefix="/roteirizacoes", tags=["roteirizacoes"])
+
+ORIGENS_POR_CIDADE: dict[str, tuple[float, float]] = {
+    "sao_paulo": (-23.5505, -46.6333),
+    "florianopolis": (-27.5949, -48.5482),
+    "blumenau": (-26.9155, -49.0709),
+    "curitiba": (-25.4290, -49.2671),
+}
+
+
+def _origin_for_city(cidade_origem: str) -> tuple[float, float]:
+    cidade = cidade_origem.strip().lower()
+    origin = ORIGENS_POR_CIDADE.get(cidade)
+    if origin is None:
+        raise HTTPException(status_code=422, detail=f"Cidade de origem inválida: {cidade_origem}")
+    return origin
 
 
 @router.get("/", response_model=list[RoteirizacaoSummaryResponse])
@@ -40,6 +54,7 @@ async def get_roteirizacao(roteirizacao_id: int, db: AsyncSession = Depends(get_
 
 @router.post("/otimizar", response_model=RoteirizacaoResponse)
 async def otimizar_roteirizacao(body: RoteirizacaoCreate, db: AsyncSession = Depends(get_db)):
+    origin = _origin_for_city(body.cidade_origem)
     all_veiculos = await get_veiculos(db)
     veiculo_map = {v.id: v for v in all_veiculos}
     veiculo_data_tsp: list[VeiculoData] = []
@@ -83,15 +98,15 @@ async def otimizar_roteirizacao(body: RoteirizacaoCreate, db: AsyncSession = Dep
         )
 
     config = NSGA2Config()
-    pareto = await run_optimization(insumo_data_list, body.veiculo_ids, origin=ORIGIN, config=config)
+    pareto = await run_optimization(insumo_data_list, body.veiculo_ids, origin=origin, config=config)
 
     config_tsp = TPSConfig()
-    pareto_tsp = await tsp_run_optimization(insumo_data_tsp, veiculo_data_tsp, origin=ORIGIN, config=config_tsp)
+    pareto_tsp = await tsp_run_optimization(insumo_data_tsp, veiculo_data_tsp, origin=origin, config=config_tsp)
 
     roteirizacao = Roteirizacao(
         status="executando",
-        origem_lat=ORIGIN[0],
-        origem_lon=ORIGIN[1],
+        origem_lat=origin[0],
+        origem_lon=origin[1],
         config_algoritmo=config.to_dict(),
         veiculo_ids=body.veiculo_ids,
         insumo_ids=body.insumo_ids,

@@ -49,12 +49,26 @@ async def _migrate_roteiros_distance_column(conn) -> None:
         )
 
 
+async def _migrate_insumos_city_column(conn) -> None:
+    """Adiciona coluna cidade à tabela insumos se não existir."""
+    if conn.dialect.name != "sqlite":
+        return
+
+    result = await conn.execute(text("PRAGMA table_info(insumos)"))
+    columns = {row[1] for row in result.fetchall()}
+    if "cidade" not in columns:
+        await conn.execute(
+            text("ALTER TABLE insumos ADD COLUMN cidade VARCHAR")
+        )
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
         await _migrate_roteiros_distance_column(conn)
         await _migrate_roteirizacoes_data_programada(conn)
+        await _migrate_insumos_city_column(conn)
     async with async_session() as db:
         await seed_insumos(db)
         await seed_veiculos(db)

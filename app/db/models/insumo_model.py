@@ -14,3 +14,4 @@ class Insumo(Base):
     prioridade: Mapped[int] = mapped_column(Integer, nullable=False)
     volume_m3: Mapped[float] = mapped_column(Float, nullable=True)
     peso_gr: Mapped[float] = mapped_column(Float, nullable=True)
+    cidade: Mapped[str | None] = mapped_column(String, nullable=True)

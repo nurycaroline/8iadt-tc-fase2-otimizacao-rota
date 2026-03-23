@@ -6,6 +6,7 @@ import streamlit as st
 
 BACKEND_URL = os.environ.get("BACKEND_URL", "http://localhost:8000")
 st.session_state["_active_page"] = "insumos"
+CIDADES_INSUMOS = ["sao_paulo", "florianopolis", "blumenau", "curitiba"]
 
 
 @st.cache_data(show_spinner="Carregando insumos…")
@@ -36,8 +37,9 @@ with st.form("form_insumo", clear_on_submit=True):
         remedio = st.text_input("Remédio")
         latitude = st.number_input("Latitude", format="%.6f", value=-23.5505)
         volume_m3 = st.number_input("Volume (m³)", min_value=0.0, format="%.6f", value=0.00016)
-    with col2:
         prioridade = st.selectbox("Prioridade", options=[1, 2, 3])
+    with col2:
+        cidade = st.selectbox("Cidade", options=CIDADES_INSUMOS)
         longitude = st.number_input("Longitude", format="%.6f", value=-46.6333)
         peso_gr = st.number_input("Peso (g)", min_value=0.0, format="%.2f", value=25.0)
 
@@ -54,6 +56,7 @@ with st.form("form_insumo", clear_on_submit=True):
                     "prioridade": prioridade,
                     "volume_m3": volume_m3,
                     "peso_gr": peso_gr,
+                    "cidade": cidade,
                 })
                 get_insumos.clear()
                 st.success("Insumo cadastrado com sucesso!")

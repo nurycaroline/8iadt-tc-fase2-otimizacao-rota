@@ -5,8 +5,11 @@ from app.db.models import Insumo
 from app.api.schemas.supplies import InsumoCreate
 
 
-async def get_insumos(db: AsyncSession) -> list[Insumo]:
-    result = await db.execute(select(Insumo))
+async def get_insumos(db: AsyncSession, cidade: str | None = None) -> list[Insumo]:
+    stmt = select(Insumo)
+    if cidade:
+        stmt = stmt.where(Insumo.cidade == cidade)
+    result = await db.execute(stmt)
     return list(result.scalars().all())
 
 

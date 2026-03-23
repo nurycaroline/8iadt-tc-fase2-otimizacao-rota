@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -7,6 +8,7 @@ class RoteirizacaoCreate(BaseModel):
     veiculo_ids: list[int] = Field(min_length=1)
     insumo_ids: list[int] = Field(min_length=1)
     data_programada: date
+    cidade_origem: Literal["sao_paulo", "florianopolis", "blumenau", "curitiba"]
 
 
 class ParadaResponse(BaseModel):

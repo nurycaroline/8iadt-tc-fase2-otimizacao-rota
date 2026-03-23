@@ -46,7 +46,7 @@ MAP_HEIGHT = HEIGHT - (BAR_SPACING * N_VEHICLES + BAR_BOTTOM_PAD)
 
 CONFIG = TPSConfig()
 
-csv_path = os.path.join(os.path.dirname(__file__), "..", "data", "entregas.csv")
+csv_path = os.path.join(os.path.dirname(__file__), "..", "data", "insumos.csv")
 deliveries_csv = get_csv_data(csv_path)
 
 ORIGIN_COORD = (-23.55050, -46.63331)

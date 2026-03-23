@@ -7,6 +7,7 @@ import streamlit as st
 from app.ui.components.roteirizacao import render_solution_visualization
 
 BACKEND_URL = os.environ.get("BACKEND_URL", "http://localhost:8000")
+CIDADES_ORIGEM = ["sao_paulo", "florianopolis", "blumenau", "curitiba"]
 
 previous_page = st.session_state.get("_active_page")
 st.session_state["_active_page"] = "rota"
@@ -54,16 +55,30 @@ insumo_map = {i["id"]: i for i in insumos}
 veiculo_map = {v["id"]: v for v in veiculos}
 
 veiculo_options = {f"{v['id']} — {v['placa']}": v["id"] for v in veiculos}
-insumo_options = {f"{i['id']} — {i['remedio']}": i["id"] for i in insumos}
 
 selected_veiculos = st.multiselect(
     "Selecionar 1 ou mais veículos",
     options=list(veiculo_options.keys()),
 )
 
+cidade_origem = st.selectbox(
+    "Cidade de origem",
+    options=CIDADES_ORIGEM,
+)
+
+insumos_filtrados = insumos
+insumo_options = {
+    f"{i['id']} — {i['remedio']} — {(i.get('cidade') or 'sem_cidade').strip().lower()}": i["id"]
+    for i in insumos_filtrados
+}
+st.caption(f"{len(insumos_filtrados)} insumo(s) disponível(is).")
+
+selected_insumos_count = len(st.session_state.get("selected_insumos_rota", []))
+
 selected_insumos = st.multiselect(
-    "Selecionar 1 ou mais insumos",
+    f"Selecionar 1 ou mais insumos ({selected_insumos_count} selecionado(s))",
     options=list(insumo_options.keys()),
+    key="selected_insumos_rota",
 )
 
 data_programada = st.date_input("Data programada", value=date.today())
@@ -78,6 +93,7 @@ if st.button("Criar rota", type="primary", disabled=st.session_state.get("_optim
             "veiculo_ids": [veiculo_options[v] for v in selected_veiculos],
             "insumo_ids": [insumo_options[i] for i in selected_insumos],
             "data_programada": data_programada.isoformat(),
+            "cidade_origem": cidade_origem,
         }
         st.session_state["_optimizing"] = True
         try:
