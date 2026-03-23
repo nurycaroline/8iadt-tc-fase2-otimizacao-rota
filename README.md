@@ -55,10 +55,13 @@ Implementamos visualizadores em tempo real para monitorar a convergência do alg
 │   │   │   ├── sorting.py      # Fast non-dominated sort + crowding distance
 │   │   │   ├── selection.py    # Torneio binário
 │   │   │   └── local_search.py # 2-opt por sub-rota
+│   │   ├── tps_multi/      # Motor TPS multi-veículo
+│   │   ├── model/          # DTOs/resultados de roteirização
 │   │   ├── individual.py       # Stop, Separator, Gene
-│   │   ├── genetic_algorithm.py # GA legado (single-vehicle)
+│   │   ├── genetic_algorithm.py # GA legado (single-vehicle) / Algoritmo TSP base
 │   │   ├── distance_matrix.py
-│   │   └── draw_functions.py
+│   │   ├── population.py
+│   │   └── utils.py
 │   ├── services/           # Orquestração da lógica do sistema
 │   ├── analytics/          # Análise de resultados
 │   ├── llm/                # Integração com LLM
@@ -66,6 +69,7 @@ Implementamos visualizadores em tempo real para monitorar a convergência do alg
 │   │   ├── models/
 │   │   ├── repositories/
 │   │   ├── base.py
+│   │   ├── enums.py
 │   │   ├── session.py
 │   │   └── seed.py
 │   ├── api/                # FastAPI
@@ -78,22 +82,21 @@ Implementamos visualizadores em tempo real para monitorar a convergência do alg
 │       ├── components/
 │       └── Home.py
 ├── data/
-│   └── data.csv
+│   ├── insumos.csv
+│   ├── vehicles.csv
+│   └── optimizer.db
 ├── scripts/
 │   ├── dev.py                  # Roda API + Streamlit localmente
 │   ├── seed_data.py            # Popular banco com dados de teste
 │   ├── nsga2_visualizer.py     # Visualizador NSGA-II multi-veículo
 │   ├── pygame_visualizer.py    # Visualizador GA legado (single-vehicle)
-|   └── tps_multi_visualizer.py # Visualizador mTPS multi-veículo
+│   └── tps_multi_visualizer.py # Visualizador mTPS multi-veículo
 ├── tests/
-│   ├── integration/
-│   └── units/
-│       ├── api/
-│       ├── ga/
-│       └── services/
+│   ├── integration/        # Testes de integração
+│   └── units/              # Testes unitários
 ├── notebooks/
-├── requirements.txt
-├── requirements-pygame.txt
+├── pyproject.toml
+├── pytest.ini
 ├── .env.example
 ├── Dockerfile
 └── docker-compose.yml
