@@ -334,7 +334,7 @@ Para garantir que o sistema esteja pronto para uso imediato, implementamos um sc
 ### ⚙️ Funcionamento do Seed
 O processo evita duplicidade através de uma verificação de existência:
 1. **Insumos via CSV:** Busca o arquivo `data/insumos.csv`. Processa cada linha normalizando cidades para minúsculas e convertendo métricas físicas para cálculos de capacidade.
-2. **Frota de Veículos:** Insere automaticamente uma frota diversificada de **15 veículos**, cobrindo desde unidades leves (20kg) até caminhões de grande porte (4500kg).
+2. **Frota de Veículos via CSV:** Lê o arquivo `data/vehicles.csv` e insere os veículos na base, cobrindo desde unidades leves (20kg) até caminhões de grande porte (4500kg).
 
 ### 🚛 Frota Inicial (Exemplos)
 
