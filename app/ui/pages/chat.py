@@ -52,6 +52,14 @@ def _init_chat_session_state() -> None:
         ]
 
 
+SUGESTOES = [
+    ("🗓️", "Relatório de hoje"),
+    ("📊", "relatório completo"),
+    ("🚚", "Qual a minha rota de hoje?"),
+    ("📋", "Instruções para os motoristas"),
+    ("💡", "Sugestões de melhoria"),
+]
+
 st.header("Chat")
 _init_chat_session_state()
 
@@ -68,7 +76,41 @@ for i, msg in enumerate(st.session_state.messages):
             except Exception as e:
                 st.warning(f"Não foi possível exibir o mapa: {e}")
 
-if prompt := st.chat_input("Digite sua mensagem..."):
+# Sugestões rápidas — exibidas apenas na conversa inicial
+_is_fresh = len(st.session_state.messages) == 1 and "_pending_suggestion" not in st.session_state
+if _is_fresh:
+    st.markdown(
+        """
+        <style>
+        .suggestions-container {
+            display: flex;
+            flex-direction: column;
+            gap: 0.25rem;
+            margin-bottom: 1rem;
+        }
+        .suggestions-container .stButton > button {
+            border-radius: 20px;
+            padding: 0.35rem 1rem;
+            font-size: 0.85rem;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+    with st.container():
+        st.markdown('<div class="suggestions-container">', unsafe_allow_html=True)
+        for icon, label in SUGESTOES:
+            if st.button(f"{icon} {label}", key=f"sug_{label}"):
+                st.session_state["_pending_suggestion"] = label
+                st.rerun()
+        st.markdown("</div>", unsafe_allow_html=True)
+
+# Processar sugestão pendente ou input do usuário
+_suggestion = st.session_state.pop("_pending_suggestion", None)
+_typed = st.chat_input("Digite sua mensagem...")
+prompt = _suggestion or _typed
+
+if prompt:
     history_for_api = [
         {"role": m["role"], "content": m["content"]}
         for m in st.session_state.messages
