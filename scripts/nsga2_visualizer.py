@@ -14,6 +14,7 @@ Controls:
     Q / ESC    - Quit
 """
 
+import csv
 import os
 import sys
 import time
@@ -27,9 +28,9 @@ from matplotlib.backends.backend_agg import FigureCanvasAgg
 
 matplotlib.use("Agg")
 
-from app.ga.utils import get_deliveries_from_csv
 from app.ga.distance_matrix import DistanceMatrix
 from app.ga.individual import Stop
+from app.ga.model.veiculo_data import VeiculoData
 from app.ga.nsga2.config import NSGA2Config
 from app.ga.nsga2.engine import evaluate, nsga2_generation
 from app.ga.nsga2.individual import Individual
@@ -81,17 +82,32 @@ CONFIG = NSGA2Config(
 
 # ── Load data ────────────────────────────────────────────────────────────────
 csv_path = os.path.join(os.path.dirname(__file__), "..", "data", "insumos.csv")
-deliveries = [d for d in get_deliveries_from_csv(csv_path) if d[-1] == 'sao_paulo']
-all_locations = [d[:2] for d in deliveries]
+with open(csv_path, newline="") as f:
+    rows = [r for r in csv.DictReader(f) if r.get("cidade", "").strip().lower() == "sao_paulo"]
 
+all_locations = [(float(r["latitude"]), float(r["longitude"])) for r in rows]
 origin = all_locations[0]
 delivery_locations = all_locations[1:]
-priorities = [d[2] for d in deliveries[1:]]
+priorities = [int(r["prioridade"]) for r in rows[1:]]
 
 stops = [
-    Stop(id=idx, coord=coord, priority=prio)
+    Stop(
+        id=idx,
+        coord=coord,
+        priority=prio,
+        peso_gr=float(rows[idx + 1].get("peso_gr") or 0),
+        volume_m3=float(rows[idx + 1].get("volume_m3") or 0),
+    )
     for idx, (coord, prio) in enumerate(zip(delivery_locations, priorities))
 ]
+
+vehicles_csv_path = os.path.join(os.path.dirname(__file__), "..", "data", "vehicles.csv")
+with open(vehicles_csv_path, newline="") as f:
+    veiculos: list[VeiculoData] = [
+        VeiculoData(id=int(r["id"]), capacidade_kg=float(r["capacidade_kg"]), volume_m3=float(r["volume_m3"]))
+        for r in csv.DictReader(f)
+    ]
+veiculos = veiculos[:N_VEHICLES]
 
 distance_matrix = DistanceMatrix(all_locations, coordinate_type="gps")
 
@@ -300,7 +316,34 @@ def draw_sidebar(surface, gen, front_size, selected, mode, paused, show_second, 
         routes = selected.decode_routes()
         for i, route in enumerate(routes):
             c = VEHICLE_COLORS[i % len(VEHICLE_COLORS)]
-            text(f"  V{i + 1}: {len(route)} stops", color=c)
+            v = veiculos[i] if i < len(veiculos) else None
+
+            used_kg = sum(s.peso_gr for s in route) / 1000.0
+            used_vol = sum(s.volume_m3 for s in route)
+
+            base_label = f"  V{i + 1}: {len(route)} stops"
+
+            # Render base label
+            surface.blit(font.render(base_label, True, c), (10, y))
+            x_cursor = 10 + font.size(base_label)[0] + 4
+
+            if v is not None:
+                kg_over = used_kg > v.capacidade_kg
+                vol_over = used_vol > v.volume_m3
+
+                kg_str = f"({used_kg:.2f}kg/{v.capacidade_kg:.0f}kg)"
+                vol_str = f"({used_vol:.3f}m\u00b3/{v.volume_m3:.0f}m\u00b3)"
+
+                kg_font = _font(size=13, bold=kg_over)
+                vol_font = _font(size=13, bold=vol_over)
+                kg_color = (200, 0, 0) if kg_over else BLACK
+                vol_color = (200, 0, 0) if vol_over else BLACK
+
+                surface.blit(kg_font.render(kg_str, True, kg_color), (x_cursor, y))
+                x_cursor += kg_font.size(kg_str)[0] + 4
+                surface.blit(vol_font.render(vol_str, True, vol_color), (x_cursor, y))
+
+            y += lh
     y += 8
     text("Controls:", bold)
     text("  P  \u2014 Pause / Resume")
@@ -385,7 +428,7 @@ clock = pygame.time.Clock()
 print("Generating initial population\u2026")
 population = generate_hybrid(stops, N_VEHICLES, distance_matrix, CONFIG.population_size)
 for ind in population:
-    evaluate(ind, origin, distance_matrix)
+    evaluate(ind, origin, distance_matrix, veiculos)
 print("Done. Press P to start.")
 
 gen = 0
@@ -456,7 +499,7 @@ while running:
 
     if step:
         t0 = time.perf_counter()
-        population = nsga2_generation(population, origin, distance_matrix, CONFIG, gen)
+        population = nsga2_generation(population, origin, distance_matrix, CONFIG, gen, veiculos)
         gen_ms = (time.perf_counter() - t0) * 1000
         gen += 1
 

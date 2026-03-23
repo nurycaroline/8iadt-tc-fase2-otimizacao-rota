@@ -7,6 +7,8 @@ class Stop:
     id: int
     coord: tuple[float, float]
     priority: int
+    peso_gr: float = 0.0
+    volume_m3: float = 0.0
 
 
 @dataclass(frozen=True)
