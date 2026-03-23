@@ -18,6 +18,6 @@ def get_deliveries_from_csv(csv_path: str) -> List[Tuple[float, float, int]]:
             lat = float(row['latitude'])
             lon = float(row['longitude'])
             priority = int(row['prioridade'])
-
-            deliveries.append((lat, lon, priority))
+            city = row.get('cidade', '').strip().lower() or None
+            deliveries.append((lat, lon, priority, city))
     return deliveries

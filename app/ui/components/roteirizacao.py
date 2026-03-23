@@ -268,7 +268,9 @@ def render_solution_visualization(
         emoji = emoji_map.get(d, "📍")
         objetivo_label = objetivo_label_map.get(d, "")
         suffix = f" - {objetivo_label}" if objetivo_label else ""
-        return f"{emoji} Solução {s['ranking']}{suffix}"
+        algo = s.get("algoritmo")
+        algo_tag = f" ({algo})" if algo else ""
+        return f"{emoji} Solução {s['ranking']}{suffix}{algo_tag}"
 
     labels = [_sol_label(solucoes_sorted[i]) for i in range(len(solucoes_sorted))]
     default_label = labels[0] if labels else None

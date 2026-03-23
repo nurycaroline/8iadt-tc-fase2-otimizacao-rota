@@ -58,8 +58,8 @@ PRIORITY_HIGH_COLOR = (245, 68, 5)
 PRIORITY_LOW_COLOR = (250, 211, 92)
 
 # Initialize problem
-csv_path = os.path.join(os.path.dirname(__file__), "..", "data", "data.csv")
-deliveries = get_deliveries_from_csv(csv_path)
+csv_path = os.path.join(os.path.dirname(__file__), "..", "data", "insumos.csv")
+deliveries = [d for d in get_deliveries_from_csv(csv_path) if d[-1] == 'sao_paulo']
 all_locations = [d[:2] for d in deliveries]
 
 # Separate origin, delivery coordinates, and priorities

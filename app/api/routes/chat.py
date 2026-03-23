@@ -13,6 +13,7 @@ from sqlalchemy.orm import selectinload  # type: ignore
 
 from app.api.dependencies import get_db
 from app.api.schemas.chat import ChatRequest, ChatResponse
+from app.db.enums import SolucaoAlgoritmo
 from app.db.models import Insumo, Roteiro, Roteirizacao, Solucao, Veiculo
 from app.llm import LLMService
 
@@ -842,7 +843,11 @@ async def _get_solucao_ranking_one(
 ) -> Solucao | None:
     stmt = (
         select(Solucao)
-        .where(Solucao.roteirizacao_id == roteirizacao_id, Solucao.ranking == 1)
+        .where(
+            Solucao.roteirizacao_id == roteirizacao_id,
+            Solucao.ranking == 1,
+            Solucao.algoritmo == SolucaoAlgoritmo.NSGA2,
+        )
         .options(selectinload(Solucao.roteiros).selectinload(Roteiro.paradas))
     )
     res = await db.execute(stmt)
@@ -859,6 +864,7 @@ async def _batch_solucoes_ranking_one(
         .where(
             Solucao.roteirizacao_id.in_(roteirizacao_ids),
             Solucao.ranking == 1,
+            Solucao.algoritmo == SolucaoAlgoritmo.NSGA2,
         )
         .options(selectinload(Solucao.roteiros).selectinload(Roteiro.paradas))
     )
@@ -875,7 +881,14 @@ async def _next_data_programada_after_for_vehicle(
     """Menor `data_programada` futura com roteiro (ranking 1) para o veículo, após `after_local_date`."""
     stmt = (
         select(Roteirizacao.id, Roteirizacao.data_programada)
-        .join(Solucao, and_(Solucao.roteirizacao_id == Roteirizacao.id, Solucao.ranking == 1))
+        .join(
+            Solucao,
+            and_(
+                Solucao.roteirizacao_id == Roteirizacao.id,
+                Solucao.ranking == 1,
+                Solucao.algoritmo == SolucaoAlgoritmo.NSGA2,
+            ),
+        )
         .join(Roteiro, Roteiro.solucao_id == Solucao.id)
         .where(
             Roteiro.veiculo_id == veiculo_id,

@@ -8,6 +8,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.api.routes import chat as chat_routes
 from app.db.base import Base
+from app.db.enums import RoteirizacaoStatus, SolucaoAlgoritmo
 from app.db.models import Insumo, Parada, Roteiro, Roteirizacao, Solucao, Veiculo
 
 
@@ -48,7 +49,7 @@ class TestChatContextRoutesPeriod(unittest.IsolatedAsyncioTestCase):
 
             riz1 = Roteirizacao(
                 id=1,
-                status="concluida",
+                status=RoteirizacaoStatus.CONCLUIDA,
                 origem_lat=-23.5505,
                 origem_lon=-46.6333,
                 config_algoritmo={},
@@ -59,7 +60,7 @@ class TestChatContextRoutesPeriod(unittest.IsolatedAsyncioTestCase):
             )
             riz2 = Roteirizacao(
                 id=2,
-                status="concluida",
+                status=RoteirizacaoStatus.CONCLUIDA,
                 origem_lat=-23.5505,
                 origem_lon=-46.6333,
                 config_algoritmo={},
@@ -73,6 +74,7 @@ class TestChatContextRoutesPeriod(unittest.IsolatedAsyncioTestCase):
 
             sol_rank1 = Solucao(
                 roteirizacao_id=1,
+                algoritmo=SolucaoAlgoritmo.NSGA2,
                 fitness_distancia=100.0,
                 fitness_prioridade=0.1,
                 ranking=1,
@@ -108,6 +110,7 @@ class TestChatContextRoutesPeriod(unittest.IsolatedAsyncioTestCase):
 
             sol_rank2 = Solucao(
                 roteirizacao_id=1,
+                algoritmo=SolucaoAlgoritmo.NSGA2,
                 fitness_distancia=110.0,
                 fitness_prioridade=0.15,
                 ranking=2,
@@ -130,6 +133,27 @@ class TestChatContextRoutesPeriod(unittest.IsolatedAsyncioTestCase):
                     Parada(roteiro_id=roteiro_v1_r2.id, insumo_id=1, sequencia=2),
                 ]
             )
+
+            # TSP solution for the same roteirização (ranking 4, like production) — must not replace NSGA-II rank 1 in chat.
+            sol_tsp = Solucao(
+                roteirizacao_id=1,
+                algoritmo=SolucaoAlgoritmo.TSP,
+                fitness_distancia=999.0,
+                fitness_prioridade=9.9,
+                ranking=4,
+                objetivo_destaque="tsp",
+            )
+            session.add(sol_tsp)
+            await session.flush()
+            roteiro_tsp = Roteiro(
+                solucao_id=sol_tsp.id,
+                veiculo_id=1,
+                distancia_total_m=999.0,
+                prioridade_penalty=9.0,
+            )
+            session.add(roteiro_tsp)
+            await session.flush()
+            session.add(Parada(roteiro_id=roteiro_tsp.id, insumo_id=2, sequencia=1))
 
             await session.commit()
 
@@ -169,6 +193,54 @@ class TestChatContextRoutesPeriod(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(paradas), 2)
         self.assertEqual(paradas[0]["insumo_id"], 1)
         self.assertEqual(paradas[1]["insumo_id"], 2)
+
+    async def test_get_solucao_ranking_one_is_nsga2_when_tsp_also_exists(self) -> None:
+        """Com NSGA-II rank 1 e TSP (outro ranking) na mesma roteirização, chat usa só NSGA-II rank 1."""
+        async with self.Session() as session:
+            sol = await chat_routes._get_solucao_ranking_one(session, 1)
+        self.assertIsNotNone(sol)
+        assert sol is not None
+        self.assertEqual(sol.algoritmo, SolucaoAlgoritmo.NSGA2)
+        self.assertEqual(sol.ranking, 1)
+        self.assertEqual(sol.fitness_distancia, 100.0)
+
+    async def test_batch_solucoes_ranking_one_returns_nsga2_when_tsp_also_on_base(self) -> None:
+        async with self.Session() as session:
+            by_riz = await chat_routes._batch_solucoes_ranking_one(session, [1])
+        self.assertIn(1, by_riz)
+        self.assertEqual(by_riz[1].algoritmo, SolucaoAlgoritmo.NSGA2)
+        self.assertEqual(by_riz[1].ranking, 1)
+
+    async def test_get_solucao_ranking_one_still_nsga2_when_tsp_has_ranking_one(self) -> None:
+        """Se TSP também tiver ranking 1, a query ainda restringe a NSGA-II e não pega o TSP."""
+        async with self.Session() as session:
+            sol_tsp_r1 = Solucao(
+                roteirizacao_id=1,
+                algoritmo=SolucaoAlgoritmo.TSP,
+                fitness_distancia=777.0,
+                fitness_prioridade=7.0,
+                ranking=1,
+                objetivo_destaque="tsp",
+            )
+            session.add(sol_tsp_r1)
+            await session.flush()
+            rot_tsp = Roteiro(
+                solucao_id=sol_tsp_r1.id,
+                veiculo_id=1,
+                distancia_total_m=777.0,
+                prioridade_penalty=7.0,
+            )
+            session.add(rot_tsp)
+            await session.flush()
+            session.add(Parada(roteiro_id=rot_tsp.id, insumo_id=2, sequencia=1))
+            await session.commit()
+
+        async with self.Session() as session:
+            sol = await chat_routes._get_solucao_ranking_one(session, 1)
+        self.assertIsNotNone(sol)
+        assert sol is not None
+        self.assertEqual(sol.algoritmo, SolucaoAlgoritmo.NSGA2)
+        self.assertEqual(sol.fitness_distancia, 100.0)
 
     async def test_filters_by_data_programada_not_created_at(self) -> None:
         """created_at dentro do intervalo não basta: a janela segue data_programada."""
@@ -252,6 +324,7 @@ class TestChatContextRoutesPeriod(unittest.IsolatedAsyncioTestCase):
             await session.flush()
             sol_f = Solucao(
                 roteirizacao_id=12,
+                algoritmo=SolucaoAlgoritmo.NSGA2,
                 fitness_distancia=50.0,
                 fitness_prioridade=0.05,
                 ranking=1,

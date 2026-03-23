@@ -1,4 +1,4 @@
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Literal, Dict
 
 
@@ -44,4 +44,7 @@ class TPSConfig:
     hybrid_mutation_inversion: float = 0.1
     hybrid_mutation_relocation: float = 0.4
     hybrid_mutation_delimiter: float = 0.4
+
+    def to_dict(self) -> dict:
+        return asdict(self)
 
