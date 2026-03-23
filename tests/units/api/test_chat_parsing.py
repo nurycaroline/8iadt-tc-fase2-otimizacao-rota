@@ -3,7 +3,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 from unittest.mock import patch
 
-from app.api.routes import chat as chat_routes
+from app.services import chat as chat_routes
 
 
 class TestChatParsing(unittest.TestCase):

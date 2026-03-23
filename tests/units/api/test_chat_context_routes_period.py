@@ -6,7 +6,7 @@ from datetime import datetime, date
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import sessionmaker
 
-from app.api.routes import chat as chat_routes
+from app.services import chat as chat_routes
 from app.db.base import Base
 from app.db.enums import RoteirizacaoStatus, SolucaoAlgoritmo
 from app.db.models import Insumo, Parada, Roteiro, Roteirizacao, Solucao, Veiculo
