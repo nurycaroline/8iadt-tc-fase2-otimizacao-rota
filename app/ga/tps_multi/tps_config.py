@@ -15,7 +15,7 @@ class TPSConfig:
 
     # --- Population -----------------------------------------------------------
     population_size: int = 250
-    n_generations: int = 200
+    n_generations: int = 500
     population_strategy: Literal[
         "nearest", "random", "hull", "hybrid"
     ] = "hybrid"
