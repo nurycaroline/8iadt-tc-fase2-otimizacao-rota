@@ -104,6 +104,8 @@ def run_nsga2_optimization(
             id=ins.id,
             coord=(ins.latitude, ins.longitude),
             priority=ins.prioridade,
+            peso_gr=ins.peso_gr or 0.0,
+            volume_m3=ins.volume_m3 or 0.0,
         )
         for ins in insumos
     ]
@@ -136,11 +138,11 @@ def run_nsga2_optimization(
 
     # Evaluate initial population
     for ind in population:
-        evaluate(ind, origin, distance_matrix)
+        evaluate(ind, origin, distance_matrix, veiculos)
 
     # --- NSGA-II generations --------------------------------------------------
     for gen in range(config.n_generations):
-        population = nsga2_generation(population, origin, distance_matrix, config, gen)
+        population = nsga2_generation(population, origin, distance_matrix, config, gen, veiculos)
 
     # --- Extract Pareto front (rank 0) ----------------------------------------
     fronts = fast_non_dominated_sort(population)

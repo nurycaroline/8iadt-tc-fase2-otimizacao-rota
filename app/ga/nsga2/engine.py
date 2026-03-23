@@ -7,6 +7,7 @@ import logging
 from app.ga.distance_matrix import DistanceMatrix
 from app.ga.fitness import calculate_distance, weighted_inversion_penalty
 from app.ga.individual import Gene, Separator
+from app.ga.model.veiculo_data import VeiculoData
 from app.ga.nsga2.config import NSGA2Config
 from app.ga.nsga2.individual import Individual
 from app.ga.nsga2.local_search import two_opt_individual
@@ -22,8 +23,9 @@ def evaluate(
     individual: Individual,
     origin: tuple[float, float],
     distance_matrix: DistanceMatrix,
+    veiculos: list[VeiculoData] | None = None,
 ) -> Individual:
-    """Compute both raw objectives from decoded routes."""
+    """Compute both raw objectives and capacity constraint violation from decoded routes."""
     routes = individual.decode_routes()
 
     total_dist = sum(
@@ -41,6 +43,19 @@ def evaluate(
     )
 
     individual.objectives = (total_dist, total_penalty)
+
+    if veiculos:
+        violation = 0.0
+        for idx, route in enumerate(routes):
+            if not route or idx >= len(veiculos):
+                continue
+            veiculo = veiculos[idx]
+            total_kg = sum(s.peso_gr for s in route) / 1000.0
+            total_vol = sum(s.volume_m3 for s in route)
+            violation += max(0.0, total_kg - veiculo.capacidade_kg)
+            violation += max(0.0, total_vol - veiculo.volume_m3)
+        individual.constraint_violation = violation
+
     return individual
 
 
@@ -50,6 +65,7 @@ def nsga2_generation(
     distance_matrix: DistanceMatrix,
     config: NSGA2Config,
     generation: int,
+    veiculos: list[VeiculoData] | None = None,
 ) -> list[Individual]:
     """Run one NSGA-II generation and return the next population of size N."""
     pop_size = len(population)
@@ -61,7 +77,7 @@ def nsga2_generation(
         child_chromosome = _order_crossover_stops(p1.chromosome, p2.chromosome)
         child_chromosome = _mutate_genes(child_chromosome, config.mutation_probability)
         child = Individual(chromosome=child_chromosome)
-        evaluate(child, origin, distance_matrix)
+        evaluate(child, origin, distance_matrix, veiculos)
         offspring.append(child)
 
     # 2. Combine parent + offspring
@@ -90,7 +106,7 @@ def nsga2_generation(
         n_improve = min(config.two_opt_n_individuals, len(front_0))
         for i in range(n_improve):
             improved = two_opt_individual(front_0[i], origin, distance_matrix)
-            evaluate(improved, origin, distance_matrix)
+            evaluate(improved, origin, distance_matrix, veiculos)
             if improved.dominates(front_0[i]) or improved.objectives <= front_0[i].objectives:
                 idx = next_population.index(front_0[i])
                 next_population[idx] = improved
