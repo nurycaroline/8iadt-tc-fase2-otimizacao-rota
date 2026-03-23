@@ -1,0 +1,25 @@
+graph TD
+    A["<b>FRONTEND</b><br/>Streamlit<br/>UI Multipage | Mapa PyDeck | Chat LLM"] 
+    B["<b>API REST</b><br/>FastAPI<br/>Rotas: /roteirizacoes/otimizar | /insumos | /veiculos"]
+    C["<b>CAMADA DE SERVIÇO</b><br/>Services<br/>Orquestração de Otimização | Integração LLM"]
+    D1["<b>NSGA2</b><br/>Dual Obj"]
+    D2["<b>TPS Engine</b><br/>Hard Const"]
+    D3["<b>LLM</b><br/>Gemini"]
+    E["<b>BASE DE DADOS</b><br/>SQLAlchemy + SQLite Async<br/>Insumos | Veículos | Roteirizações<br/>Soluções | Roteiros"]
+    
+    A --> B
+    B --> C
+    C --> D1
+    C --> D2
+    C --> D3
+    D1 --> E
+    D2 --> E
+    D3 --> E
+    
+    style A fill:#e1f5ff,color:#000
+    style B fill:#f3e5f5,color:#000
+    style C fill:#fff3e0,color:#000
+    style D1 fill:#f1f8e9,color:#000
+    style D2 fill:#f1f8e9,color:#000
+    style D3 fill:#f1f8e9,color:#000
+    style E fill:#fce4ec,color:#000

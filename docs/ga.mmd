@@ -1,0 +1,59 @@
+graph TB
+    A["🟢 ENTRADA<br/>5 insumos + 3 veículos"]
+    
+    B["📊 INICIALIZAÇÃO<br/>População G0 = 100"]
+    B1["Estratégia<br/>Aleatória 50"]
+    B2["k-means<br/>30"]
+    B3["Híbrida<br/>20"]
+    
+    C["🔄 LOOP GERAÇÕES<br/>G1 até G50"]
+    C1["1. Avalia Fitness<br/>fitness_distancia<br/>fitness_prioridade"]
+    C2["2. Rank Não-Dominado<br/>Fast Non-Dominated Sort"]
+    C3["3. Crowding Distance<br/>Diversidade"]
+    C4["4. Seleção<br/>Torneio Binário"]
+    C5["5. Crossover OX<br/>80 filhos"]
+    C6["6. Mutação<br/>Swap adjacente 20"]
+    C7["7. Elitismo<br/>Seleciona 100 melhores"]
+    
+    D["🏆 FRONTEIRA DE PARETO<br/>3-5 soluções ótimas"]
+    
+    E["✅ TPS REFINEMENT<br/>Valida hard constraints"]
+    E1["Verifica capacidade<br/>peso + volume"]
+    E2["2-opt local search<br/>por sub-rota"]
+    
+    F["🎯 SAÍDA FINAL<br/>Soluções Viáveis"]
+    F1["Solução 1:<br/>Distância Mínima"]
+    F2["Solução 2:<br/>Prioridade"]
+    F3["Solução 3:<br/>Equilibrada"]
+    
+    A --> B
+    B --> B1
+    B --> B2
+    B --> B3
+    B1 --> C
+    B2 --> C
+    B3 --> C
+    
+    C --> C1
+    C1 --> C2
+    C2 --> C3
+    C3 --> C4
+    C4 --> C5
+    C5 --> C6
+    C6 --> C7
+    C7 -->|Próxima Geração| C
+    C7 -->|G50| D
+    
+    D --> E
+    E --> E1
+    E1 --> E2
+    E2 --> F
+    
+    F --> F1
+    F --> F2
+    F --> F3
+    
+    style A fill:#90EE90
+    style D fill:#FFD700
+    style F fill:#87CEEB
+    style C fill:#F0E68C

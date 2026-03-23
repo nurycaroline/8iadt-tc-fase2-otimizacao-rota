@@ -1,0 +1,36 @@
+sequenceDiagram
+    actor Usuario
+    participant UI as UI Streamlit
+    participant API as API FastAPI
+    participant NSGA2 as NSGA-II
+    participant TPS as TPS Engine
+    participant DB as Banco Dados
+    
+    Usuario->>UI: 1. Seleciona insumos,<br/>veículos e data
+    UI->>API: 2. POST /otimizar
+    
+    API->>DB: 3. Carrega insumos
+    API->>DB: 4. Carrega veículos
+    
+    API->>NSGA2: 5. Inicia NSGA-II<br/>(pop=100, gen=50)
+    
+    loop Gerações G1 até G50
+        NSGA2->>NSGA2: Avalia fitness<br/>(distância + prioridade)
+        NSGA2->>NSGA2: Rank não-dominado
+        NSGA2->>NSGA2: Seleção + Crossover<br/>+ Mutação
+    end
+    
+    NSGA2->>TPS: 6. Fronteira de Pareto
+    TPS->>TPS: 7. Valida<br/>hard constraints
+    TPS->>TPS: 8. 2-opt local search
+    
+    TPS->>API: 9. Soluções viáveis
+    
+    API->>DB: 10. Salva roteirizacao,<br/>soluções e roteiros
+    
+    API->>UI: 11. HTTP 202 Accepted
+    
+    Usuario->>UI: 12. Aguarda resultado
+    UI->>API: 13. GET /roteirizacoes/{id}
+    API->>DB: 14. Busca soluções
+    UI->>Usuario: 15. Exibe mapa + tabelas

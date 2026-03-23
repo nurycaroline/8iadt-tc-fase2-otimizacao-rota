@@ -1,0 +1,7 @@
+erDiagram
+    ROTEIRIZACAO ||--o{ SOLUCAO : "1:N"
+    SOLUCAO ||--o{ ROTEIRO : "1:N"
+    ROTEIRO ||--o{ PARADA : "1:N"
+    PARADA }o--|| INSUMO : "FK"
+    PARADA }o--|| VEICULO : "FK"
+    PARADA }o--|| ORIGEM : "FK"
