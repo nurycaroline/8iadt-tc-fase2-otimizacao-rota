@@ -1,7 +1,7 @@
 import pytest
 from unittest.mock import patch, mock_open
 
-from app.ga.deliveries import get_deliveries_from_csv
+from app.ga.utils import get_deliveries_from_csv
 
 
 def test_get_deliveries_from_csv_success():

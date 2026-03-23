@@ -27,7 +27,7 @@ from matplotlib.backends.backend_agg import FigureCanvasAgg
 
 matplotlib.use("Agg")
 
-from app.ga.deliveries import get_deliveries_from_csv
+from app.ga.utils import get_deliveries_from_csv
 from app.ga.distance_matrix import DistanceMatrix
 from app.ga.individual import Stop
 from app.ga.nsga2.config import NSGA2Config

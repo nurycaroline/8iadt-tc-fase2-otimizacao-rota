@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 import pygame
 from pygame.locals import *
 
-from app.ga.deliveries import get_deliveries_from_csv
+from app.ga.utils import get_deliveries_from_csv
 from app.ga.distance_matrix import DistanceMatrix
 from app.ga.draw_functions import (
     CHART_HEIGHT_PX,
