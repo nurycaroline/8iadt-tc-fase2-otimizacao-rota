@@ -1,8 +1,17 @@
+from datetime import date
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.db.models import Roteirizacao, Roteiro, Solucao
+
+
+async def get_roteirizacao_por_data(db: AsyncSession, data_programada: date) -> Roteirizacao | None:
+    result = await db.execute(
+        select(Roteirizacao).where(Roteirizacao.data_programada == data_programada)
+    )
+    return result.scalars().first()
 
 
 async def get_roteirizacoes(db: AsyncSession) -> list[Roteirizacao]:

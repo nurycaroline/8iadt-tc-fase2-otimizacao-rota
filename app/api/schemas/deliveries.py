@@ -9,6 +9,7 @@ class RoteirizacaoCreate(BaseModel):
     insumo_ids: list[int] = Field(min_length=1)
     data_programada: date
     cidade_origem: Literal["sao_paulo", "florianopolis", "blumenau", "curitiba"]
+    forcar_substituicao: bool = False
 
 
 class ParadaResponse(BaseModel):

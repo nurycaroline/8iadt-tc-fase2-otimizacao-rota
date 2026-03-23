@@ -54,6 +54,16 @@ async def get_roteirizacao(roteirizacao_id: int, db: AsyncSession = Depends(get_
 
 @router.post("/otimizar", response_model=RoteirizacaoResponse)
 async def otimizar_roteirizacao(body: RoteirizacaoCreate, db: AsyncSession = Depends(get_db)):
+    existente = await roteirizacao_repo.get_roteirizacao_por_data(db, body.data_programada)
+    if existente is not None:
+        if not body.forcar_substituicao:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Já existe uma roteirização (#{existente.id}) programada para {body.data_programada}. "
+                       "Envie forcar_substituicao=true para substituí-la.",
+            )
+        await roteirizacao_repo.delete_roteirizacao(db, existente.id)
+
     origin = _origin_for_city(body.cidade_origem)
     all_veiculos = await get_veiculos(db)
     veiculo_map = {v.id: v for v in all_veiculos}

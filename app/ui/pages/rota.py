@@ -30,8 +30,11 @@ def get_insumos() -> list[dict]:
     return resp.json()
 
 
-def otimizar_roteirizacao(data: dict) -> dict:
+def otimizar_roteirizacao(data: dict) -> dict | None:
+    """Submete a otimização. Retorna None em caso de conflito (409)."""
     resp = requests.post(f"{BACKEND_URL}/roteirizacoes/otimizar", json=data, timeout=300)
+    if resp.status_code == 409:
+        return None
     resp.raise_for_status()
     return resp.json()
 
@@ -96,18 +99,56 @@ if st.button("Criar rota", type="primary", disabled=st.session_state.get("_optim
             "cidade_origem": cidade_origem,
         }
         st.session_state["_optimizing"] = True
+        st.session_state.pop("_confirm_substituicao", None)
+        st.session_state.pop("_pending_payload", None)
         try:
             with st.spinner("Executando NSGA-II… Aguarde."):
                 result = otimizar_roteirizacao(payload)
-            st.session_state["optimization_result"] = result
             st.session_state["_optimizing"] = False
-            st.cache_data.clear()
-            n_sol = len(result.get("solucoes") or [])
-            n_rot = sum(len(s.get("roteiros") or []) for s in (result.get("solucoes") or []))
-            st.success(f"Roteirização #{result['id']} criada — {n_sol} soluções, {n_rot} roteiros!")
+            if result is None:
+                st.session_state["_confirm_substituicao"] = True
+                st.session_state["_pending_payload"] = payload
+            else:
+                st.session_state["optimization_result"] = result
+                st.cache_data.clear()
+                n_sol = len(result.get("solucoes") or [])
+                n_rot = sum(len(s.get("roteiros") or []) for s in (result.get("solucoes") or []))
+                st.success(f"Roteirização #{result['id']} criada — {n_sol} soluções, {n_rot} roteiros!")
         except requests.RequestException as e:
             st.session_state["_optimizing"] = False
             st.error(f"Erro ao otimizar: {e}")
+
+if st.session_state.get("_confirm_substituicao"):
+    pending = st.session_state["_pending_payload"]
+    st.warning(
+        f"⚠️ Já existe uma roteirização programada para **{pending['data_programada']}**. "
+        "Deseja substituí-la?"
+    )
+    col_sim, col_nao = st.columns(2)
+    with col_sim:
+        if st.button("Sim, substituir", type="primary"):
+            payload_sub = {**pending, "forcar_substituicao": True}
+            st.session_state["_optimizing"] = True
+            st.session_state.pop("_confirm_substituicao", None)
+            st.session_state.pop("_pending_payload", None)
+            try:
+                with st.spinner("Substituindo roteirização… Aguarde."):
+                    result = otimizar_roteirizacao(payload_sub)
+                st.session_state["_optimizing"] = False
+                if result is not None:
+                    st.session_state["optimization_result"] = result
+                    st.cache_data.clear()
+                    n_sol = len(result.get("solucoes") or [])
+                    n_rot = sum(len(s.get("roteiros") or []) for s in (result.get("solucoes") or []))
+                    st.success(f"Roteirização #{result['id']} criada — {n_sol} soluções, {n_rot} roteiros!")
+            except requests.RequestException as e:
+                st.session_state["_optimizing"] = False
+                st.error(f"Erro ao otimizar: {e}")
+    with col_nao:
+        if st.button("Cancelar"):
+            st.session_state.pop("_confirm_substituicao", None)
+            st.session_state.pop("_pending_payload", None)
+            st.rerun()
 
 result = st.session_state.get("optimization_result")
 if result:
