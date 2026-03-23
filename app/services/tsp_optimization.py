@@ -14,11 +14,11 @@ from app.ga.tps_multi.tps_population import generate_initial_population_delimite
 ORIGIN: Tuple[float, float] = (-23.5505, -46.6333)
 
 
-def run_tsp_optimization(
-    insumos: list[InsumoData],
-    veiculos: list[VeiculoData],
-    origin: Tuple[float, float] = ORIGIN,
-    config: TPSConfig | None = None,
+async def tsp_run_optimization(
+        insumos: list[InsumoData],
+        veiculos: list[VeiculoData],
+        origin: Tuple[float, float] = ORIGIN,
+        config: TPSConfig | None = None,
 ) -> list[SolucaoResult]:
     if config is None:
         config = TPSConfig()
@@ -27,12 +27,8 @@ def run_tsp_optimization(
         return []
 
     origem_dict = {
-        "id": 0,
-        "latitude": origin[0],
-        "longitude": origin[1],
-        "prioridade": 0,
-        "volume_m3": 0,
-        "peso_gr": 0,
+        'id': 0, 'latitude': origin[0], 'longitude': origin[1],
+        'prioridade': 0, 'volume_m3': 0, 'peso_gr': 0
     }
     insumos_com_origem = [InsumoData(**origem_dict)] + insumos
 
@@ -45,7 +41,7 @@ def run_tsp_optimization(
 
     best_metrics = {}
 
-    for _gen in range(config.n_generations):
+    for gen in range(config.n_generations):
         population, best_metrics = tps_multi_generation(
             population, origin, distance_matrix, config, veiculos
         )
@@ -76,7 +72,7 @@ def run_tsp_optimization(
         dist_m = calculate_distance(
             path=path_coords,
             origin=origin,
-            distance_matrix=distance_matrix,
+            distance_matrix=distance_matrix
         )
 
         total_distancia_operacao += dist_m
