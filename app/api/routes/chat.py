@@ -963,7 +963,7 @@ def _build_ui_instructions_message() -> str:
         "| 1 | Abra a página **Criar Entrega** |\n"
         "| 2 | Selecione 1 ou mais **veículos** |\n"
         "| 3 | Selecione 1 ou mais **insumos** |\n"
-        "| 4 | Clique em **Criar rota** |\n\n"
+        "| 4 | Clique em **Criar plano de entrega** |\n\n"
         "> O algoritmo genético pode levar alguns minutos dependendo da quantidade de veículos/insumos. "
         "Depois, abra **Entregas Otimizadas** para ver as rotas geradas."
     )

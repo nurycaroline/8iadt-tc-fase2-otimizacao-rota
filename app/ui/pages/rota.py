@@ -95,7 +95,11 @@ selected_insumos = st.multiselect(
 
 data_programada = st.date_input("Data programada", value=date.today())
 
-if st.button("Criar rota", type="primary", disabled=st.session_state.get("_optimizing", False)):
+if st.button(
+    "Criar plano de entrega",
+    type="primary",
+    disabled=st.session_state.get("_optimizing", False),
+):
     if not selected_veiculos:
         st.error("Selecione ao menos 1 veículo.")
     elif not selected_insumos:
