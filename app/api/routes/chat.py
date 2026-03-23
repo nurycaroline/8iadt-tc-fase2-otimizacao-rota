@@ -110,11 +110,86 @@ def _heuristic_relatorio_args(user_input: str) -> dict | None:
     ) or ("todas" in lowered and "entregas" in lowered)
     if listagem:
         return {"intent": "programacao_entregas", "periodo": periodo}
+    # Períodos de dia único → relatório diário (não combinar com semanal).
+    if periodo in ("hoje", "amanha", "ontem"):
+        return {"intent": "relatorio", "periodo": periodo, "relatorio_tipo": "diario"}
     return {
         "intent": "relatorio",
         "periodo": periodo,
         "relatorio_tipo": "diario_semanal_combinado",
     }
+
+
+def _heuristic_instrucoes_motorista_args(user_input: str) -> dict | None:
+    """Detecta pedidos de manual/ordens de parada do motorista.
+
+    Três variantes:
+    - 'minhas paradas' → filtra por veículo (pede placa/ID se não informado)
+    - 'paradas de hoje/amanhã' → busca por data programada
+    - 'manual do motorista' / 'instruções para o motorista' → manual completo (última roteirização)
+    """
+    lowered = user_input.lower()
+
+    # --- Variante 1: "minhas paradas" → veículo obrigatório ---
+    if "minhas paradas" in lowered:
+        args: dict[str, Any] = {
+            "intent": "instrucoes_motorista",
+            "_sub": "minhas_paradas",
+            "periodo": _infer_periodo_key_from_text(lowered),
+        }
+        m_id = re.search(r"#\s*(\d+)", lowered)
+        if m_id:
+            args["roteirizacao_id"] = int(m_id.group(1))
+        return args
+
+    # --- Variante 2: "listar/ordens/sequência de paradas" → sensível a período ---
+    is_paradas_periodo = any(
+        phrase in lowered
+        for phrase in (
+            "ordens de parada",
+            "ordem de parada",
+            "listar paradas",
+            "lista de paradas",
+            "sequência de paradas",
+            "sequencia de paradas",
+        )
+    )
+    if is_paradas_periodo:
+        args = {
+            "intent": "instrucoes_motorista",
+            "_sub": "paradas_periodo",
+            "periodo": _infer_periodo_key_from_text(lowered),
+        }
+        m_id = re.search(r"#\s*(\d+)", lowered)
+        if m_id:
+            args["roteirizacao_id"] = int(m_id.group(1))
+        return args
+
+    # --- Variante 3: "manual do motorista" / "instruções para o motorista" → última roteirização ---
+    is_manual = any(
+        phrase in lowered
+        for phrase in (
+            "manual do motorista",
+            "manual para o motorista",
+            "manual para motorista",
+            "instruções da entrega",
+            "instrucoes da entrega",
+            "instruções para o motorista",
+            "instrucoes para o motorista",
+            "instruções para motorista",
+            "instrucoes para motorista",
+            "instruções do motorista",
+            "instrucoes do motorista",
+        )
+    )
+    if not is_manual:
+        return None
+
+    args = {"intent": "instrucoes_motorista", "_sub": "manual_completo"}
+    m_id = re.search(r"#\s*(\d+)", lowered)
+    if m_id:
+        args["roteirizacao_id"] = int(m_id.group(1))
+    return args
 
 
 def _heuristic_logistica_args(user_input: str) -> dict | None:
@@ -416,30 +491,182 @@ def _build_exibicao_simplificada_rotas_periodo(rotas_enriquecidas: list[dict]) -
     return {"texto_formatado": texto, "blocos": blocos_data}
 
 
+# ---------------------------------------------------------------------------
+# Relatório compacto determinístico (sem segunda chamada à LLM)
+# ---------------------------------------------------------------------------
+
+
+_RELATORIO_TIPO_RESPOSTAS = frozenset({
+    "relatorio_diario",
+    "relatorio_semanal",
+    "relatorio_generico_diario_e_semanal",
+    "relatorio_otimizacao_diaria",
+    "relatorio_otimizacao_semanal",
+    "relatorio_breakdown",
+})
+
+
+def _build_exibicao_simplificada_relatorio(ctx: dict) -> dict | None:
+    """Monta Markdown compacto com as métricas-chave do relatório."""
+    eficiencia = ctx.get("eficiencia") or {}
+    economia = ctx.get("economia") or {}
+    otimizacao = ctx.get("otimizacao") or {}
+
+    entregas = eficiencia.get("total_roteirizacoes")
+    paradas = eficiencia.get("total_paradas")
+    dist_total = eficiencia.get("distancia_total_km")
+    dist_media = eficiencia.get("distancia_media_km_por_rota")
+    veiculos = economia.get("veiculos_utilizados")
+    algoritmo = otimizacao.get("algoritmo", "—")
+    objetivo = otimizacao.get("objetivo_solucao", "")
+
+    if entregas is None and paradas is None and dist_total is None:
+        return None
+
+    algo_str = algoritmo
+    if objetivo:
+        algo_str = f"{algoritmo} — {objetivo}"
+
+    periodo_label = ""
+    pc = ctx.get("periodo_considerado")
+    if isinstance(pc, dict):
+        periodo_label = pc.get("label") or ""
+        if not periodo_label:
+            for sub in ("diario", "semanal"):
+                sub_pc = pc.get(sub)
+                if isinstance(sub_pc, dict) and sub_pc.get("label"):
+                    periodo_label = sub_pc["label"]
+                    break
+
+    titulo = f"### Relatório — {periodo_label}" if periodo_label else "### Relatório"
+
+    rows: list[str] = []
+    if entregas is not None:
+        rows.append(f"| **Entregas** | {entregas} |")
+    if paradas is not None:
+        rows.append(f"| **Paradas** | {paradas} |")
+    if dist_total is not None:
+        rows.append(f"| **Distância total** | {dist_total} km |")
+    if dist_media is not None:
+        rows.append(f"| **Distância média/rota** | {dist_media} km |")
+    if veiculos is not None:
+        rows.append(f"| **Veículos utilizados** | {veiculos} |")
+    rows.append(f"| **Algoritmo** | {algo_str} |")
+
+    tabela = (
+        "| Métrica | Valor |\n"
+        "|---------|-------|\n"
+        + "\n".join(rows)
+    )
+
+    texto = f"{titulo}\n\n{tabela}"
+    return {"texto_formatado": texto}
+
+
+def _compose_relatorio_reply(ctx: dict) -> str:
+    """Monta reply final para relatórios."""
+    ex = ctx.get("exibicao_simplificada") or {}
+    return ex.get("texto_formatado") or ""
+
+
+_PRIORIDADE_LABEL = {1: "Alta", 2: "Média", 3: "Baixa"}
+
+
+def _build_exibicao_simplificada_instrucoes_motorista(ctx: dict) -> dict | None:
+    """Monta Markdown com ordens de parada por veículo (manual do motorista)."""
+    entregas_raw = ctx.get("entregas")
+    if not entregas_raw or not isinstance(entregas_raw, list):
+        return None
+    # entregas é [[{veiculo_id, placa, paradas, ...}, ...]]
+    vehicle_blocks = entregas_raw[0] if entregas_raw and isinstance(entregas_raw[0], list) else entregas_raw
+    if not vehicle_blocks:
+        return None
+
+    periodo_label = ""
+    pc = ctx.get("periodo_considerado")
+    if isinstance(pc, dict):
+        periodo_label = pc.get("label") or ""
+
+    titulo = f"### Manual do Motorista — {periodo_label}" if periodo_label else "### Manual do Motorista"
+    blocos: list[str] = [titulo]
+
+    for vb in vehicle_blocks:
+        placa = vb.get("placa") or "—"
+        vid = vb.get("veiculo_id") or "—"
+        dist_m = vb.get("distancia_total_m")
+        dist_km = f"{_distancia_km_from_m(dist_m)} km" if dist_m else "—"
+        vel = vb.get("velocidade_media_kmh")
+
+        header = f"\n#### Veículo {vid} — Placa {placa}\n"
+        info_rows = [
+            f"| **Distância total** | {dist_km} |",
+        ]
+        if vel:
+            info_rows.append(f"| **Velocidade média** | {vel} km/h |")
+
+        info_table = (
+            "| Info | Detalhe |\n"
+            "|------|--------|\n"
+            + "\n".join(info_rows)
+        )
+
+        paradas = vb.get("paradas") or []
+        if not paradas:
+            blocos.append(header + info_table + "\n\nNenhuma parada neste roteiro.")
+            continue
+
+        parada_rows: list[str] = []
+        for p in paradas:
+            ordem = p.get("ordem", "—")
+            remedio = p.get("remedio") or "—"
+            prio_num = p.get("prioridade")
+            prio = _PRIORIDADE_LABEL.get(prio_num, str(prio_num) if prio_num else "—")
+            lat = p.get("latitude") or "—"
+            lon = p.get("longitude") or "—"
+            parada_rows.append(f"| {ordem} | {remedio} | {prio} | {lat} | {lon} |")
+
+        parada_table = (
+            "| Ordem | Medicamento | Prioridade | Latitude | Longitude |\n"
+            "|-------|-------------|------------|----------|-----------|\n"
+            + "\n".join(parada_rows)
+        )
+
+        blocos.append(header + info_table + "\n\n" + parada_table)
+
+    texto = "\n".join(blocos)
+    return {"texto_formatado": texto}
+
+
+def _maybe_reply_instrucoes_motorista(ctx: dict) -> ChatResponse | None:
+    """Retorna resposta determinística para instruções do motorista."""
+    if ctx.get("tipo_resposta") != "instrucoes_motoristas":
+        return None
+    ex = ctx.get("exibicao_simplificada") or {}
+    if not ex.get("texto_formatado"):
+        return None
+    return ChatResponse(
+        reply=ex["texto_formatado"],
+        map_payload=None,
+    )
+
+
+def _maybe_reply_relatorio_simplificado(ctx: dict) -> ChatResponse | None:
+    """Retorna resposta determinística para relatórios, sem segunda chamada à LLM."""
+    t = ctx.get("tipo_resposta")
+    if t not in _RELATORIO_TIPO_RESPOSTAS:
+        return None
+    ex = ctx.get("exibicao_simplificada") or {}
+    if not ex.get("texto_formatado"):
+        return None
+    return ChatResponse(
+        reply=_compose_relatorio_reply(ctx),
+        map_payload=None,
+    )
+
+
 def _compose_rotas_periodo_reply(ctx: dict) -> str:
     ex = ctx.get("exibicao_simplificada") or {}
-    body = ex.get("texto_formatado") or ""
-    base = ctx.get("base_usada") or {}
-    n = base.get("entregas_encontradas")
-    filtro = ctx.get("filtro_explicito") or base.get("filtro_explicito")
-    filtro_txt = _format_filtro_veiculo_legivel(filtro)
-
-    # Não repetir data/período aqui: a coluna **Data** da tabela acima já cobre isso.
-    footer_rows: list[str] = []
-    if n is not None:
-        footer_rows.append(f"| **Entregas** | {n} encontrada(s) |")
-    if filtro_txt:
-        footer_rows.append(f"| **Filtro** | {filtro_txt} |")
-
-    if not footer_rows:
-        return body
-    footer = (
-        "\n---\n\n"
-        "| Info | Detalhe |\n"
-        "|------|--------|\n"
-        + "\n".join(footer_rows)
-    )
-    return f"{body}\n{footer}"
+    return ex.get("texto_formatado") or ""
 
 
 def _safe_coord_float(val: Any) -> float | None:
@@ -576,6 +803,12 @@ async def _run_logistica_and_reply(
     simp = _maybe_reply_rotas_simplificado(ctx)
     if simp is not None:
         return simp
+    rel = _maybe_reply_relatorio_simplificado(ctx)
+    if rel is not None:
+        return rel
+    mot = _maybe_reply_instrucoes_motorista(ctx)
+    if mot is not None:
+        return mot
     if _should_skip_second_llm(ctx):
         direct = _direct_reply_from_tool_ctx(ctx)
         if direct is not None:
@@ -617,6 +850,13 @@ async def post(request: ChatRequest, db: AsyncSession = Depends(get_db)):
             db, user_input=user_input, args=rel_heur, history=history
         )
 
+    # Instruções / manual do motorista / ordens de parada → consulta direta ao banco.
+    mot_heur = _heuristic_instrucoes_motorista_args(user_input)
+    if mot_heur is not None:
+        return await _run_logistica_and_reply(
+            db, user_input=user_input, args=mot_heur, history=history
+        )
+
     # Perguntas inequívocas de "minha(s) rota(s)" → consulta direta ao banco (evita o modelo pedir
     # esclarecimento em modo AUTO sem chamar a tool).
     heur = _heuristic_logistica_args(user_input)
@@ -651,6 +891,10 @@ async def post(request: ChatRequest, db: AsyncSession = Depends(get_db)):
     simp = _maybe_reply_rotas_simplificado(tool_ctx)
     if simp is not None:
         return simp
+
+    mot2 = _maybe_reply_instrucoes_motorista(tool_ctx)
+    if mot2 is not None:
+        return mot2
 
     # Se o modelo não chamou a tool e só pediu esclarecimento, tenta heurísticos.
     if tool_ctx.get("tipo_resposta") == "sem_tool" and text:
@@ -721,12 +965,7 @@ def _build_ui_instructions_message() -> str:
         "| 3 | Selecione 1 ou mais **insumos** |\n"
         "| 4 | Clique em **Criar rota** |\n\n"
         "> O algoritmo genético pode levar alguns minutos dependendo da quantidade de veículos/insumos. "
-        "Depois, abra **Entregas Otimizadas** para ver as rotas geradas.\n\n"
-        "---\n\n"
-        "| Info | Detalhe |\n"
-        "|------|--------|\n"
-        "| **Período** | N/A (orientação de interface) |\n"
-        "| **Base usada** | Instruções da UI (sem consulta ao banco) |"
+        "Depois, abra **Entregas Otimizadas** para ver as rotas geradas."
     )
 
 
@@ -1060,12 +1299,16 @@ def _format_mensagem_com_veiculos_disponiveis(
 
 def _should_skip_second_llm(ctx: dict) -> bool:
     t = ctx.get("tipo_resposta")
-    if t in ("rotas_minhas_sem_filtro", "rotas_minhas_placa_nao_encontrada", "rotas_veiculo_sem_filtro"):
+    if t in ("rotas_minhas_sem_filtro", "rotas_minhas_placa_nao_encontrada", "rotas_veiculo_sem_filtro", "instrucoes_minhas_paradas_sem_filtro"):
         return True
     if t == "rotas_periodo":
         base_usada = ctx.get("base_usada") or {}
         if base_usada.get("entregas_encontradas") == 0:
             return True
+    if t in _RELATORIO_TIPO_RESPOSTAS:
+        return True
+    if t == "instrucoes_motoristas":
+        return True
     return False
 
 
@@ -1094,21 +1337,17 @@ def _direct_reply_from_tool_ctx(ctx: dict) -> str | None:
             or "Para a rota de um veículo específico, informe o **veiculo_id** ou a **placa** (ex.: veículo 1 ou placa ABC-1234)."
         )
         return _format_mensagem_com_veiculos_disponiveis(intro, veiculos)
+    if t == "instrucoes_minhas_paradas_sem_filtro":
+        intro = str(
+            ctx.get("solicitacao")
+            or "Para listar suas paradas, informe o **ID** do veículo (ex.: `veículo 1`) ou a **placa**."
+        )
+        return _format_mensagem_com_veiculos_disponiveis(intro, veiculos)
 
     if t == "rotas_periodo":
         base_usada = ctx.get("base_usada") or {}
         if base_usada.get("entregas_encontradas") != 0:
             return None
-        periodo = (ctx.get("periodo_considerado") or {}).get("label", "N/A")
-        filtro = ctx.get("filtro_explicito") or (
-            base_usada.get("filtro_explicito") if isinstance(base_usada, dict) else None
-        )
-        filtro_txt = _format_filtro_veiculo_legivel(filtro)
-
-        footer_rows: list[str] = [f"| **Período** | {periodo} |"]
-        footer_rows.append("| **Entregas** | 0 encontrada(s) |")
-        if filtro_txt:
-            footer_rows.append(f"| **Filtro** | {filtro_txt} |")
 
         corpo = "Não foram encontradas rotas para o período solicitado.\n\n"
         prox = ctx.get("proxima_rota_sugerida")
@@ -1117,14 +1356,130 @@ def _direct_reply_from_tool_ctx(ctx: dict) -> str | None:
                 f"**Próxima rota programada** para este veículo: **{prox['data_programada_fmt']}** "
                 f"(roteirização #{prox['roteirizacao_id']}).\n\n"
             )
-        corpo += (
-            "---\n\n"
-            "| Info | Detalhe |\n"
-            "|------|--------|\n"
-            + "\n".join(footer_rows)
-        )
         return corpo
+
+    if t == "instrucoes_motoristas":
+        ex = ctx.get("exibicao_simplificada") or {}
+        if ex.get("texto_formatado"):
+            return ex["texto_formatado"]
+        entregas = ctx.get("entregas") or []
+        if not entregas or (isinstance(entregas, list) and not any(entregas)):
+            obs = ctx.get("observacoes") or "Nenhuma roteirização disponível no momento."
+            return str(obs)
+        return None
+
     return None
+
+
+async def _enrich_relatorio_diario(
+    db: AsyncSession,
+    period: Period,
+    entrega_limit: int,
+) -> dict:
+    """Adds optimization, efficiency and economy metrics to a daily report context."""
+    stmt_riz = (
+        select(Roteirizacao)
+        .where(_filter_roteirizacao_data_programada_no_periodo(period))
+        .order_by(Roteirizacao.data_programada.desc().nulls_last(), Roteirizacao.id.desc())
+        .limit(entrega_limit)
+    )
+    roteirizacoes = list((await db.execute(stmt_riz)).scalars().all())
+    if not roteirizacoes:
+        return {}
+
+    riz_ids = [r.id for r in roteirizacoes]
+    sol_by_riz = await _batch_solucoes_ranking_one(db, riz_ids)
+
+    # Collect insumo IDs for medication/priority breakdown
+    insumo_ids: set[int] = set()
+    for riz in roteirizacoes:
+        sol = sol_by_riz.get(riz.id)
+        if not sol:
+            continue
+        for rot in sol.roteiros:
+            for p in rot.paradas:
+                insumo_ids.add(p.insumo_id)
+    stmt_ins = select(Insumo).where(Insumo.id.in_(list(insumo_ids)))
+    insumos = list((await db.execute(stmt_ins)).scalars().all()) if insumo_ids else []
+    insumo_map = {i.id: i for i in insumos}
+
+    # Aggregation
+    dist_rows: list[float] = []
+    fit_dist_rows: list[float] = []
+    fit_prio_rows: list[float] = []
+    prio_penalty_rows: list[float] = []
+    por_veiculo: dict[int, list[float]] = defaultdict(list)
+    por_prioridade: Counter[int] = Counter()
+    por_medicamento: Counter[str] = Counter()
+    algoritmos: set[str] = set()
+    objetivos: set[str | None] = set()
+    total_paradas = 0
+
+    for riz in roteirizacoes:
+        sol = sol_by_riz.get(riz.id)
+        if not sol:
+            continue
+        fit_dist_rows.append(sol.fitness_distancia)
+        fit_prio_rows.append(sol.fitness_prioridade)
+        algoritmos.add(sol.algoritmo.value if sol.algoritmo else "desconhecido")
+        objetivos.add(sol.objetivo_destaque)
+        for rot in sol.roteiros:
+            dist_rows.append(rot.distancia_total_m)
+            prio_penalty_rows.append(rot.prioridade_penalty)
+            por_veiculo[rot.veiculo_id].append(_distancia_km_from_m(rot.distancia_total_m))
+            for p in rot.paradas:
+                total_paradas += 1
+                ins = insumo_map.get(p.insumo_id)
+                if ins:
+                    por_prioridade[ins.prioridade] += 1
+                    por_medicamento[ins.remedio] += 1
+
+    if not dist_rows:
+        return {}
+
+    total_dist_km = sum(_distancia_km_from_m(d) for d in dist_rows)
+    avg_dist_km = total_dist_km / len(dist_rows)
+
+    eficiencia = {
+        "total_roteirizacoes": len(roteirizacoes),
+        "total_rotas": len(dist_rows),
+        "total_paradas": total_paradas,
+        "distancia_total_km": round(total_dist_km, 2),
+        "distancia_media_km_por_rota": round(avg_dist_km, 2),
+    }
+
+    economia = {
+        "veiculos_utilizados": len(por_veiculo),
+        "por_veiculo": {
+            vid: {
+                "qtd_rotas": len(dists),
+                "distancia_total_km": round(sum(dists), 2),
+                "distancia_media_km": round(sum(dists) / len(dists), 2) if dists else 0,
+            }
+            for vid, dists in por_veiculo.items()
+        },
+        "por_prioridade": dict(por_prioridade),
+        "medicamentos_distintos": len(por_medicamento),
+    }
+
+    avg_fit_dist = sum(fit_dist_rows) / len(fit_dist_rows) if fit_dist_rows else 0
+    avg_fit_prio = sum(fit_prio_rows) / len(fit_prio_rows) if fit_prio_rows else 0
+
+    otimizacao = {
+        "algoritmo": ", ".join(sorted(algoritmos)) if algoritmos else "desconhecido",
+        "objetivo_solucao": _humanize_objetivo_sol(objetivos),
+        "fitness_distancia_medio": round(avg_fit_dist, 4),
+        "fitness_prioridade_medio": round(avg_fit_prio, 4),
+        "penalidade_prioridade_media": round(
+            sum(prio_penalty_rows) / len(prio_penalty_rows), 4
+        ) if prio_penalty_rows else 0,
+    }
+
+    return {
+        "eficiencia": eficiencia,
+        "economia": economia,
+        "otimizacao": otimizacao,
+    }
 
 
 async def _execute_relatorio_tool(
@@ -1134,10 +1489,15 @@ async def _execute_relatorio_tool(
 ) -> dict:
     rt = (relatorio_tipo or "diario_semanal_combinado").strip().lower()
     if rt == "diario_semanal_combinado":
-        wp = _period_from_tool_periodo("semana_corrente")
+        # Usa o período informado; se for dia único, amplia para a semana corrente.
+        start_d, end_d = _period_local_date_bounds(period)
+        if start_d == end_d:
+            wp = _period_from_tool_periodo("semana_corrente")
+        else:
+            wp = period
         daily_ctx = await _context_for_daily(db, wp, entrega_limit=30)
         weekly_ctx = await _context_for_week(db, wp, entrega_limit=30)
-        return {
+        ctx: dict = {
             "tipo_resposta": "relatorio_generico_diario_e_semanal",
             "periodo_considerado": {
                 "diario": daily_ctx.get("periodo_considerado"),
@@ -1147,26 +1507,41 @@ async def _execute_relatorio_tool(
             "metricas_diarias": daily_ctx.get("metricas_diarias", []),
             "metricas_semanal": weekly_ctx.get("metricas"),
         }
-    if rt == "diario":
+        enrichment = await _enrich_relatorio_diario(db, wp, entrega_limit=30)
+        ctx.update(enrichment)
+    elif rt == "diario":
         ctx = await _context_for_daily(db, period, entrega_limit=30)
         ctx["tipo_resposta"] = "relatorio_diario"
-        return ctx
-    if rt == "semanal":
+        enrichment = await _enrich_relatorio_diario(db, period, entrega_limit=30)
+        ctx.update(enrichment)
+    elif rt == "semanal":
         ctx = await _context_for_week(db, period, entrega_limit=30)
         ctx["tipo_resposta"] = "relatorio_semanal"
-        return ctx
-    if rt in ("por_veiculo", "por_medicamento", "por_prioridade", "por_endereco"):
-        return await _context_for_report_breakdown(db, period, entrega_limit=40, relatorio_tipo=rt)
-    if rt == "otimizacao_diaria":
+        enrichment = await _enrich_relatorio_diario(db, period, entrega_limit=30)
+        ctx.update(enrichment)
+    elif rt in ("por_veiculo", "por_medicamento", "por_prioridade", "por_endereco"):
+        ctx = await _context_for_report_breakdown(db, period, entrega_limit=40, relatorio_tipo=rt)
+        enrichment = await _enrich_relatorio_diario(db, period, entrega_limit=40)
+        ctx.update(enrichment)
+    elif rt == "otimizacao_diaria":
         ctx = await _context_for_daily(db, period, entrega_limit=30)
         ctx["tipo_resposta"] = "relatorio_otimizacao_diaria"
-        return ctx
-    if rt == "otimizacao_semanal":
+        enrichment = await _enrich_relatorio_diario(db, period, entrega_limit=30)
+        ctx.update(enrichment)
+    elif rt == "otimizacao_semanal":
         ctx = await _context_for_week(db, period, entrega_limit=30)
         ctx["tipo_resposta"] = "relatorio_otimizacao_semanal"
-        return ctx
-    ctx = await _context_for_week(db, period, entrega_limit=30)
-    ctx["tipo_resposta"] = "relatorio_semanal"
+        enrichment = await _enrich_relatorio_diario(db, period, entrega_limit=30)
+        ctx.update(enrichment)
+    else:
+        ctx = await _context_for_week(db, period, entrega_limit=30)
+        ctx["tipo_resposta"] = "relatorio_semanal"
+        enrichment = await _enrich_relatorio_diario(db, period, entrega_limit=30)
+        ctx.update(enrichment)
+
+    simp = _build_exibicao_simplificada_relatorio(ctx)
+    if simp is not None:
+        ctx["exibicao_simplificada"] = simp
     return ctx
 
 
@@ -1416,6 +1791,10 @@ async def _execute_logistica_tool(db: AsyncSession, args: dict, user_input: str)
             veiculo_ids = resolved
 
     if intent == "instrucoes_motorista":
+        sub = args.get("_sub", "manual_completo")
+        vfilter = veiculo_ids if veiculo_ids else None
+
+        # Roteirização explícita (#N) → busca direta
         if riz_id_arg is not None:
             try:
                 rid = int(riz_id_arg)
@@ -1429,7 +1808,43 @@ async def _execute_logistica_tool(db: AsyncSession, args: dict, user_input: str)
                     "base_usada": {"roteirizacao_id": riz_id_arg, "status": "não encontrada"},
                     "entregas": [],
                 }
-            return await _context_for_roteirizacao_driver(db, riz)
+            return await _context_for_roteirizacao_driver(db, riz, veiculo_ids_filter=vfilter)
+
+        # "minhas paradas" sem veículo → pede identificação
+        if sub == "minhas_paradas" and not vfilter:
+            vlist = await _list_veiculos_disponiveis(db)
+            return {
+                "tipo_resposta": "instrucoes_minhas_paradas_sem_filtro",
+                "periodo_considerado": {"label": period.label},
+                "base_usada": {"entregas_encontradas": "preciso do veículo"},
+                "solicitacao": (
+                    "Para listar suas paradas, informe o **ID** do veículo "
+                    "(ex.: `veículo 1`) ou a **placa**."
+                ),
+                "veiculos_disponiveis": vlist,
+                "entregas": [],
+            }
+
+        # "paradas_periodo" / "minhas_paradas" com veículo → busca por data_programada
+        if sub in ("paradas_periodo", "minhas_paradas"):
+            stmt = (
+                select(Roteirizacao)
+                .where(_filter_roteirizacao_data_programada_no_periodo(period))
+                .order_by(Roteirizacao.data_programada.desc().nulls_last(), Roteirizacao.id.desc())
+                .limit(1)
+            )
+            riz = (await db.execute(stmt)).scalar_one_or_none()
+            if riz is None:
+                return {
+                    "tipo_resposta": "instrucoes_motoristas",
+                    "periodo_considerado": {"label": period.label},
+                    "base_usada": {"entregas_encontradas": 0},
+                    "entregas": [],
+                    "observacoes": f"Nenhuma roteirização programada para o período ({period.label}).",
+                }
+            return await _context_for_roteirizacao_driver(db, riz, veiculo_ids_filter=vfilter)
+
+        # "manual_completo" → última roteirização, todos os veículos
         latest = await _get_latest_roteirizacao(db)
         if latest is None:
             return {
@@ -1770,7 +2185,16 @@ async def _context_for_routes_in_period(
     return out
 
 
-async def _context_for_roteirizacao_driver(db: AsyncSession, riz: Roteirizacao) -> dict:
+async def _context_for_roteirizacao_driver(
+    db: AsyncSession,
+    riz: Roteirizacao,
+    veiculo_ids_filter: list[int] | None = None,
+) -> dict:
+    """Contexto com paradas ordenadas para o motorista.
+
+    Se ``veiculo_ids_filter`` for fornecido, retorna apenas os roteiros dos
+    veículos indicados.
+    """
     sol = await _get_solucao_ranking_one(db, riz.id)
     if not sol or not sol.roteiros:
         return {
@@ -1780,13 +2204,30 @@ async def _context_for_roteirizacao_driver(db: AsyncSession, riz: Roteirizacao) 
             "entregas": [],
         }
 
-    veiculo_ids = sorted({r.veiculo_id for r in sol.roteiros})
+    roteiros = sol.roteiros
+    if veiculo_ids_filter:
+        vfilter_set = set(veiculo_ids_filter)
+        roteiros = [r for r in roteiros if r.veiculo_id in vfilter_set]
+        if not roteiros:
+            return {
+                "tipo_resposta": "instrucoes_motoristas",
+                "periodo_considerado": {"label": _roteirizacao_label_operacional(riz)},
+                "base_usada": {
+                    "roteirizacao_id": riz.id,
+                    "filtro_veiculo": veiculo_ids_filter,
+                    "rotas_encontradas": 0,
+                },
+                "entregas": [],
+                "observacoes": "Nenhum roteiro encontrado para o veículo informado nesta roteirização.",
+            }
+
+    all_veiculo_ids = sorted({r.veiculo_id for r in roteiros})
     insumo_ids: set[int] = set()
-    for rot in sol.roteiros:
+    for rot in roteiros:
         for p in rot.paradas:
             insumo_ids.add(p.insumo_id)
 
-    stmt_veiculos = select(Veiculo).where(Veiculo.id.in_(veiculo_ids))
+    stmt_veiculos = select(Veiculo).where(Veiculo.id.in_(all_veiculo_ids))
     veiculos = list((await db.execute(stmt_veiculos)).scalars().all())
     veiculo_map = {v.id: v for v in veiculos}
 
@@ -1798,7 +2239,7 @@ async def _context_for_roteirizacao_driver(db: AsyncSession, riz: Roteirizacao) 
     insumo_map = {i.id: i for i in insumos}
 
     stops_by_vehicle: list[dict] = []
-    for rot in sorted(sol.roteiros, key=lambda x: x.veiculo_id):
+    for rot in sorted(roteiros, key=lambda x: x.veiculo_id):
         v = veiculo_map.get(rot.veiculo_id)
         stops_by_vehicle.append(
             {
@@ -1815,7 +2256,7 @@ async def _context_for_roteirizacao_driver(db: AsyncSession, riz: Roteirizacao) 
             }
         )
 
-    return {
+    ctx = {
         "tipo_resposta": "instrucoes_motoristas",
         "periodo_considerado": {
             "label": _roteirizacao_label_operacional(riz),
@@ -1823,6 +2264,10 @@ async def _context_for_roteirizacao_driver(db: AsyncSession, riz: Roteirizacao) 
         "base_usada": {"roteirizacao_id": riz.id, "rotas_usadas": "solução ranking 1"},
         "entregas": [stops_by_vehicle],
     }
+    exib = _build_exibicao_simplificada_instrucoes_motorista(ctx)
+    if exib:
+        ctx["exibicao_simplificada"] = exib
+    return ctx
 
 
 async def _context_for_roteirizacao_summary(db: AsyncSession, riz: Roteirizacao) -> dict:
@@ -1929,6 +2374,7 @@ async def _context_for_daily(db: AsyncSession, period: Period, entrega_limit: in
             "periodo_considerado": {"label": period.label},
             "base_usada": {"entregas_encontradas": 0},
             "metricas_diarias": [],
+            "observacoes": f"Nenhuma entrega encontrada para o período: {period.label}.",
         }
 
     riz_id_to_local_date: dict[int, date] = {}
@@ -1950,9 +2396,10 @@ async def _context_for_daily(db: AsyncSession, period: Period, entrega_limit: in
         for rot in sol.roteiros:
             agg.setdefault(d, []).append(rot.distancia_total_m)
 
-    start_local_date = period.start_utc_naive.replace(tzinfo=timezone.utc).astimezone(_TZ_BR).date()
+    start_local_date, end_local_date = _period_local_date_bounds(period)
+    num_days = (end_local_date - start_local_date).days + 1
     metricas_diarias = []
-    for i in range(7):
+    for i in range(num_days):
         d = start_local_date + timedelta(days=i)
         dists_dia = agg.get(d, [])
         if not dists_dia:

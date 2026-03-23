@@ -22,7 +22,12 @@ CONTEXTO_SISTEMA = (
 )
 
 INSTRUCOES = (
-    "1. Para relatórios diários/semanais: foque em eficiência, economia de tempo e recursos.\n"
+    "1. Para relatórios diários/semanais: organize em três seções obrigatórias:\n"
+    "   - **Eficiência**: quantidade de rotas/entregas, distância total e média percorrida, quantidade de paradas.\n"
+    "   - **Economia**: veículos utilizados, distância por veículo, aproveitamento de recursos.\n"
+    "   - **Otimização**: fitness de distância (menor = melhor rota), fitness de prioridade "
+    "(menor = melhor atendimento de prioridades), algoritmo utilizado, objetivo da solução.\n"
+    "   Use apenas dados presentes no JSON. Cada seção deve ter uma tabela Markdown.\n"
     "2. Para motoristas: gere instruções claras e detalhadas das rotas.\n"
     "3. Para perguntas gerais: use linguagem natural e seja direto.\n"
     "4. Sugira melhorias no processo se identificar padrões de atraso ou ineficiência."
