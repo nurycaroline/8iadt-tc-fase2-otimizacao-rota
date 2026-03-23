@@ -151,11 +151,21 @@ else:
     options = {f"{v['id']} — {v['placa']}": v["id"] for v in veiculos}
     selected = st.selectbox("Selecione o veículo para remover", options=list(options.keys()))
 
-    if st.button("Deletar", type="primary"):
-        try:
-            delete_veiculo(options[selected])
-            get_veiculos.clear()
-            st.success("Veículo removido com sucesso!")
+    if st.button("Remover", type="secondary"):
+        st.session_state["confirm_del_veiculo"] = True
+
+    if st.session_state.get("confirm_del_veiculo"):
+        st.warning(f"Tem certeza que deseja remover **{selected}**?")
+        cc1, cc2 = st.columns(2)
+        if cc1.button("Sim, remover", type="primary", key="confirm_del_veiculo_yes"):
+            try:
+                delete_veiculo(options[selected])
+                get_veiculos.clear()
+                st.session_state.pop("confirm_del_veiculo", None)
+                st.success("Veículo removido com sucesso!")
+                st.rerun()
+            except requests.RequestException as e:
+                st.error(f"Erro ao remover veículo: {e}")
+        if cc2.button("Cancelar", key="confirm_del_veiculo_no"):
+            st.session_state.pop("confirm_del_veiculo", None)
             st.rerun()
-        except requests.RequestException as e:
-            st.error(f"Erro ao remover veículo: {e}")

@@ -168,7 +168,7 @@ def _vehicle_multiselect(
                             "border-radius: 0.6rem; padding: 0.55rem 0.65rem;"
                             "min-height: 92px; height: 92px; min-width: 200px; margin: 0;'>"
                             f"<p style='margin:0; color:#E5E7EB; line-height:1.25;'>"
-                            f"#{vid} · {placa}<br/>Veiculo nao utilizado"
+                            f"#{vid} · {placa}<br/>Veículo não utilizado"
                             "</p>"
                             "</div>"
                         ),
@@ -221,7 +221,7 @@ def _vehicle_multiselect(
             details = (
                 f"Distância: {dist_km:.1f} km\nPenalidade: {penalty:.0f}\nQtd. deInsumos: {total_insumos}"
                 if has_route_metrics
-                else "Veiculo nao utilizado\nInsumos: 0"
+                else "Veículo não utilizado\nInsumos: 0"
             )
             label = f"#{vid} · {placa}\n{details}"
             with cols[col_idx]:
@@ -348,7 +348,7 @@ def render_solution_visualization(
                     "Prioridade": "—",
                     "Latitude": "—",
                     "Longitude": "—",
-                    "Status": "Veiculo nao utilizado",
+                    "Status": "Veículo não utilizado",
                 }
             )
             continue

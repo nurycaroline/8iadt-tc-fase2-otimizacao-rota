@@ -83,11 +83,21 @@ else:
     st.subheader("Remover Insumo")
     options = {f"{i['id']} — {i['remedio']}": i["id"] for i in insumos}
     selected = st.selectbox("Selecione o insumo para remover", options=list(options.keys()))
-    if st.button("Deletar", type="primary"):
-        try:
-            delete_insumo(options[selected])
-            get_insumos.clear()
-            st.success("Insumo removido com sucesso!")
+    if st.button("Remover", type="secondary"):
+        st.session_state["confirm_del_insumo"] = True
+
+    if st.session_state.get("confirm_del_insumo"):
+        st.warning(f"Tem certeza que deseja remover **{selected}**?")
+        cc1, cc2 = st.columns(2)
+        if cc1.button("Sim, remover", type="primary", key="confirm_del_insumo_yes"):
+            try:
+                delete_insumo(options[selected])
+                get_insumos.clear()
+                st.session_state.pop("confirm_del_insumo", None)
+                st.success("Insumo removido com sucesso!")
+                st.rerun()
+            except requests.RequestException as e:
+                st.error(f"Erro ao remover insumo: {e}")
+        if cc2.button("Cancelar", key="confirm_del_insumo_no"):
+            st.session_state.pop("confirm_del_insumo", None)
             st.rerun()
-        except requests.RequestException as e:
-            st.error(f"Erro ao remover insumo: {e}")
