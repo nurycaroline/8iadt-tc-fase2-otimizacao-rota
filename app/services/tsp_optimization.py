@@ -33,6 +33,8 @@ async def tsp_run_optimization(
     insumos_com_origem = [InsumoData(**origem_dict)] + insumos
 
     all_locations = [(d.latitude, d.longitude) for d in insumos_com_origem]
+
+    config.population_size = len(insumos_com_origem) * 3  # Heuristic: population size proportional to number of cities
     distance_matrix = DistanceMatrix(all_locations, coordinate_type="gps")
 
     population = generate_initial_population_delimiter(insumos, veiculos, distance_matrix, config)
@@ -49,6 +51,7 @@ async def tsp_run_optimization(
 
     roteiros: list[RoteiroResult] = []
 
+    total_distancia_operacao = 0.0
     for vehicle_idx, route in enumerate(routes):
         veiculo_obj = veiculos[vehicle_idx] if vehicle_idx < len(veiculos) else None
         vid = veiculo_obj.id if veiculo_obj else vehicle_idx
@@ -72,6 +75,8 @@ async def tsp_run_optimization(
             distance_matrix=distance_matrix
         )
 
+        total_distancia_operacao += dist_m
+
         priorities_list = [int(s.prioridade) for s in route]
 
         penalty = weighted_inversion_penalty(priorities_list)
@@ -92,7 +97,7 @@ async def tsp_run_optimization(
         )
 
     solucao = SolucaoResult(
-        fitness_distancia=round(best_metrics.get('distancia_score', 0.0), 2),
+        fitness_distancia=round(total_distancia_operacao, 2),
         fitness_prioridade=round(best_metrics.get('prioridade_penalty', 0.0), 4),
         ranking=4,
         objetivo_destaque="tsp",
