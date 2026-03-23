@@ -55,6 +55,8 @@ origem_dict = {'id': 0, 'latitude': ORIGIN_COORD[0], 'longitude': ORIGIN_COORD[1
 deliveries = [InsumoData(**origem_dict)]
 id_gen = itertools.count(start=1)
 for row in deliveries_csv:
+    if row['cidade'].lower() != 'sao_paulo':
+        continue
     deliveries.append(InsumoData(id=next(id_gen), latitude=float(row['latitude']), longitude=float(row['longitude']),
                                  prioridade=int(row['prioridade']), volume_m3=float(row['volume_m3']), peso_gr=float(row['peso_gr'])))
 

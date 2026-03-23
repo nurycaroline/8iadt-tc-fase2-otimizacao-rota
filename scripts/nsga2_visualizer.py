@@ -81,7 +81,7 @@ CONFIG = NSGA2Config(
 
 # ── Load data ────────────────────────────────────────────────────────────────
 csv_path = os.path.join(os.path.dirname(__file__), "..", "data", "insumos.csv")
-deliveries = get_deliveries_from_csv(csv_path)
+deliveries = [d for d in get_deliveries_from_csv(csv_path) if d[-1] == 'sao_paulo']
 all_locations = [d[:2] for d in deliveries]
 
 origin = all_locations[0]
