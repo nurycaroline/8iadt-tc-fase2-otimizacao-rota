@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from sqlalchemy import Float, ForeignKey, Integer, String
+from sqlalchemy import Enum as SAEnum, Float, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
+from app.db.enums import SolucaoAlgoritmo
 
 
 class Solucao(Base):
@@ -11,6 +12,14 @@ class Solucao(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     roteirizacao_id: Mapped[int] = mapped_column(Integer, ForeignKey("roteirizacoes.id"), nullable=False)
+    algoritmo: Mapped[SolucaoAlgoritmo] = mapped_column(
+        SAEnum(
+            SolucaoAlgoritmo,
+            values_callable=lambda obj: [e.value for e in obj],
+            native_enum=False,
+        ),
+        nullable=False,
+    )
     fitness_distancia: Mapped[float] = mapped_column(Float, nullable=False)
     fitness_prioridade: Mapped[float] = mapped_column(Float, nullable=False)
     ranking: Mapped[int] = mapped_column(Integer, nullable=False)

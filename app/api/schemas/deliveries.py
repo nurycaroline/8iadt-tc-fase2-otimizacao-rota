@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from app.db.enums import RoteirizacaoStatus
+from app.db.enums import RoteirizacaoStatus, SolucaoAlgoritmo
 
 
 class RoteirizacaoCreate(BaseModel):
@@ -33,6 +33,7 @@ class RoteiroResponse(BaseModel):
 
 
 class SolucaoResponse(BaseModel):
+    algoritmo: SolucaoAlgoritmo
     fitness_distancia: float = Field(
         description="Fitness de distância em metros."
     )

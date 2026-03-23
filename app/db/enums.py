@@ -12,3 +12,10 @@ class RoteirizacaoStatus(StrEnum):
     EXECUTANDO = "executando"
     CONCLUIDA = "concluida"
     FALHA = "falha"
+
+
+class SolucaoAlgoritmo(StrEnum):
+    """Which optimizer produced this solution row."""
+
+    NSGA2 = "nsga2"
+    TSP = "tsp"

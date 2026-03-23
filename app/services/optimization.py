@@ -9,7 +9,7 @@ from typing import Tuple
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.enums import RoteirizacaoStatus
+from app.db.enums import RoteirizacaoStatus, SolucaoAlgoritmo
 from app.db.models import Parada, Roteiro, Roteirizacao, Solucao
 from app.db.session import async_session
 from app.ga.distance_matrix import DistanceMatrix
@@ -243,7 +243,7 @@ async def create_optimization_job(
     await db.commit()
     await db.refresh(roteirizacao)
     asyncio.create_task(
-        start_optimization_job(
+        process_optimization_job(
             roteirizacao.id,
             insumo_data,
             veiculo_data,
@@ -255,7 +255,7 @@ async def create_optimization_job(
     return roteirizacao
 
 
-async def start_optimization_job(
+async def process_optimization_job(
     roteirizacao_id: int,
     insumo_data: list[InsumoData],
     veiculo_data: list[VeiculoData],
@@ -279,7 +279,6 @@ async def start_optimization_job(
             asyncio.to_thread(run_nsga2_optimization, insumo_data, veiculo_data, origin, nsga2_config),
             asyncio.to_thread(run_tsp_optimization, insumo_data, veiculo_data, origin, tsp_config),
         )
-        pareto = nsga2_results + tsp_results
 
         async with async_session() as db:
             roteirizacao = await db.get(Roteirizacao, roteirizacao_id)
@@ -288,26 +287,32 @@ async def start_optimization_job(
                     "Roteirização %s não encontrada após otimização", roteirizacao_id
                 )
                 return
-            for sr in pareto:
-                sol = Solucao(
-                    roteirizacao_id=roteirizacao_id,
-                    fitness_distancia=sr.fitness_distancia,
-                    fitness_prioridade=sr.fitness_prioridade,
-                    ranking=sr.ranking,
-                    objetivo_destaque=sr.objetivo_destaque,
-                )
-                for rr in sr.roteiros:
-                    rot = Roteiro(
-                        veiculo_id=rr.veiculo_id,
-                        distancia_total_m=rr.distancia_total_m,
-                        prioridade_penalty=rr.prioridade_penalty,
+
+            def _persist_solucoes(results: list[SolucaoResult], algoritmo: SolucaoAlgoritmo) -> None:
+                for sr in results:
+                    sol = Solucao(
+                        roteirizacao_id=roteirizacao_id,
+                        algoritmo=algoritmo,
+                        fitness_distancia=sr.fitness_distancia,
+                        fitness_prioridade=sr.fitness_prioridade,
+                        ranking=sr.ranking,
+                        objetivo_destaque=sr.objetivo_destaque,
                     )
-                    for pr in rr.paradas:
-                        rot.paradas.append(
-                            Parada(insumo_id=pr.insumo_id, sequencia=pr.sequencia)
+                    for rr in sr.roteiros:
+                        rot = Roteiro(
+                            veiculo_id=rr.veiculo_id,
+                            distancia_total_m=rr.distancia_total_m,
+                            prioridade_penalty=rr.prioridade_penalty,
                         )
-                    sol.roteiros.append(rot)
-                db.add(sol)
+                        for pr in rr.paradas:
+                            rot.paradas.append(
+                                Parada(insumo_id=pr.insumo_id, sequencia=pr.sequencia)
+                            )
+                        sol.roteiros.append(rot)
+                    db.add(sol)
+
+            _persist_solucoes(nsga2_results, SolucaoAlgoritmo.NSGA2)
+            _persist_solucoes(tsp_results, SolucaoAlgoritmo.TSP)
             roteirizacao.status = RoteirizacaoStatus.CONCLUIDA
             await db.commit()
     except Exception as exc:

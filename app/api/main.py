@@ -63,6 +63,21 @@ async def _migrate_roteiros_distance_column(conn) -> None:
         )
 
 
+async def _migrate_solucoes_algoritmo_column(conn) -> None:
+    """Adiciona coluna algoritmo à tabela solucoes se não existir."""
+    if conn.dialect.name != "sqlite":
+        return
+
+    result = await conn.execute(text("PRAGMA table_info(solucoes)"))
+    columns = {row[1] for row in result.fetchall()}
+    if "algoritmo" not in columns:
+        await conn.execute(
+            text(
+                "ALTER TABLE solucoes ADD COLUMN algoritmo VARCHAR NOT NULL DEFAULT 'nsga2'"
+            )
+        )
+
+
 async def _migrate_insumos_city_column(conn) -> None:
     """Adiciona coluna cidade à tabela insumos se não existir."""
     if conn.dialect.name != "sqlite":
@@ -85,6 +100,7 @@ async def lifespan(app: FastAPI):
         await _migrate_roteirizacoes_data_programada(conn)
         await _migrate_insumos_city_column(conn)
         await _migrate_roteirizacoes_error_message(conn)
+        await _migrate_solucoes_algoritmo_column(conn)
     async with async_session() as db:
         await seed_insumos(db)
         await seed_veiculos(db)
