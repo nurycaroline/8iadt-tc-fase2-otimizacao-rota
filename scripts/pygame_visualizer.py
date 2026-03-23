@@ -15,7 +15,7 @@ from pygame.locals import *
 
 from app.ga.utils import get_deliveries_from_csv
 from app.ga.distance_matrix import DistanceMatrix
-from app.ga.draw_functions import (
+from _draw_functions import (
     CHART_HEIGHT_PX,
     CHART_WIDTH_PX,
     draw_controls_info,
