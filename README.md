@@ -5,7 +5,7 @@
 Este projeto implementa uma solução avançada de **Otimização de Rotas Multi-veículo (VRP)** utilizando Algoritmos Genéticos de ponta para a distribuição de medicamentos e insumos hospitalares. O sistema resolve o desafio do **mTSP (Multiple Traveling Salesmen Problem)** integrando o motor **NSGA-II** e o otimizador **TPS**.
 
 ---
-## 👥 Nosso Grupo - Grupo 9
+## 👥 Nosso Grupo - Grupo 12
 
 * **Ana Paula Rodrigues Pereira** (RM 369663) - [aninha-felicio@hotmail.com](mailto:aninha-felicio@hotmail.com)
 * **Debora Priscila de Oliveira** (RM 370133) - [deborapoh@gmail.com](mailto:deborapoh@gmail.com)
@@ -44,7 +44,6 @@ Implementamos visualizadores em tempo real para monitorar a convergência do alg
 ```
 ├── app/                    # Pacote principal da aplicação
 │   ├── core/               # Configuração central (settings, logging)
-│   ├── domain/             # Entidades conceituais do problema
 │   ├── ga/                 # Algoritmo genético
 │   │   ├── operators/      # Crossover (OX) e mutação
 │   │   ├── fitness/        # Distância e penalidade de prioridade
@@ -81,14 +80,17 @@ Implementamos visualizadores em tempo real para monitorar a convergência do alg
 ├── data/
 │   └── data.csv
 ├── scripts/
-│   ├── dev.py               # Roda API + Streamlit localmente
-│   ├── seed_data.py         # Popular banco com dados de teste
-│   ├── nsga2_visualizer.py  # Visualizador NSGA-II multi-veículo
-│   └── pygame_visualizer.py # Visualizador GA legado (single-vehicle)
+│   ├── dev.py                  # Roda API + Streamlit localmente
+│   ├── seed_data.py            # Popular banco com dados de teste
+│   ├── nsga2_visualizer.py     # Visualizador NSGA-II multi-veículo
+│   ├── pygame_visualizer.py    # Visualizador GA legado (single-vehicle)
+|   └── tps_multi_visualizer.py # Visualizador mTPS multi-veículo
 ├── tests/
-│   ├── ga/
-│   ├── api/
-│   └── services/
+│   ├── integration/
+│   └── units/
+│       ├── api/
+│       ├── ga/
+│       └── services/
 ├── notebooks/
 ├── requirements.txt
 ├── requirements-pygame.txt
@@ -160,7 +162,7 @@ cp .env.example .env
 2. **Instalação Dependências**
 
 ```bash
-pip install -e ".[gui]"
+pip install -e ".[gui,dev]"
 ```
 
 3. **Execução** 
@@ -293,10 +295,11 @@ Entidade mestre que agrupa uma tentativa de otimização para uma data específi
 
 | Campo | Tipo | Descrição |
 | :--- | :--- | :--- |
-| `status` | String | Estado do processo (`pendente`, `executando`, `concluida`) |
-| `config_algoritmo` | JSON | Snapshot das configurações (população, gerações, etc.) |
+| `status` | String | Estado do processo (`pendente`, `executando`, `concluida`, `falha`) |
+| `config_algoritmo` | JSON | Snapshot das configurações de cada algoritmo (população, gerações, etc.) |
 | `data_programada` | Date | Data prevista para a realização das entregas |
 | `veiculo_ids` | JSON | Lista de IDs dos veículos alocados nesta rodada |
+| `error_message` | String | Mensagem de erro em caso de falha na execução |
 
 #### 🏆 Solução (`solucoes`)
 Representa cada ponto da **Fronteira de Pareto** gerada pelo NSGA-II.
@@ -353,6 +356,12 @@ Caso precise resetar ou forçar a inserção dos dados de teste:
 python scripts/seed_data.py
 ```
 
+Caso deseje começar "do zero", descartando todas as otimizações salvas anteriormente, apague a base SQLite antes de executar o comando acima:
+
+```bash
+rm data/optimizer.db
+```
+
 ---
 
 ## 🧬 NSGA-II — Otimização Multi-Objetivo
@@ -372,7 +381,9 @@ O motor busca o equilíbrio ideal entre dois eixos conflitantes:
 | Objetivo | Descrição |
 | :--- | :--- |
 | **Distância Total** | Soma das distâncias de todas as rotas individuais (incluindo ida e volta ao depósito). |
-| **Penalidade de Prioridade** | Soma de inversões ponderadas. Penaliza soluções onde entregas de alta prioridade são posicionadas após entregas de baixa prioridade. |
+| **Penalidade de Prioridade** | Soma de inversões ponderadas. Penaliza soluções onde entregas de alta prioridade são posicionadas após entregas de baixa prioridade, dentro de uma mesma rota. |
+
+Veículos ociosos são permitidos e desbalanceamento de carga entre veículos não é penalizado.
 
 ### ⚙️ Configuração do Motor (`NSGA2Config`)
 
@@ -444,7 +455,7 @@ brew install sdl2 sdl2_image sdl2_mixer sdl2_ttf pkg-config
 ### 📦 Instalação das Dependências Python
 
 ```bash
-pip install -r requirements-pygame.txt
+pip install -e ".[gui]"
 ```
 
 ---

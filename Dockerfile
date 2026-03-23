@@ -17,7 +17,7 @@ RUN pip install --no-cache-dir --upgrade pip setuptools wheel
 
 COPY pyproject.toml .
 
-RUN pip install --no-cache-dir .[gui]
+RUN pip install --no-cache-dir .
 
 COPY . .
 
