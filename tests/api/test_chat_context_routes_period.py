@@ -8,6 +8,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.api.routes import chat as chat_routes
 from app.db.base import Base
+from app.db.enums import RoteirizacaoStatus
 from app.db.models import Insumo, Parada, Roteiro, Roteirizacao, Solucao, Veiculo
 
 
@@ -48,7 +49,7 @@ class TestChatContextRoutesPeriod(unittest.IsolatedAsyncioTestCase):
 
             riz1 = Roteirizacao(
                 id=1,
-                status="concluida",
+                status=RoteirizacaoStatus.CONCLUIDA,
                 origem_lat=-23.5505,
                 origem_lon=-46.6333,
                 config_algoritmo={},
@@ -59,7 +60,7 @@ class TestChatContextRoutesPeriod(unittest.IsolatedAsyncioTestCase):
             )
             riz2 = Roteirizacao(
                 id=2,
-                status="concluida",
+                status=RoteirizacaoStatus.CONCLUIDA,
                 origem_lat=-23.5505,
                 origem_lon=-46.6333,
                 config_algoritmo={},

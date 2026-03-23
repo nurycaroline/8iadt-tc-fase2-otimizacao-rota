@@ -3,6 +3,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.db.enums import RoteirizacaoStatus
+
 
 class RoteirizacaoCreate(BaseModel):
     veiculo_ids: list[int] = Field(min_length=1)
@@ -44,11 +46,12 @@ class SolucaoResponse(BaseModel):
 
 class RoteirizacaoSummaryResponse(BaseModel):
     id: int
-    status: str
+    status: RoteirizacaoStatus
     origem_lat: float
     origem_lon: float
     veiculo_ids: list[int]
     insumo_ids: list[int]
+    error_message: str | None = None
     data_programada: date | None
     created_at: datetime
 
@@ -57,12 +60,13 @@ class RoteirizacaoSummaryResponse(BaseModel):
 
 class RoteirizacaoResponse(BaseModel):
     id: int
-    status: str
+    status: RoteirizacaoStatus
     origem_lat: float
     origem_lon: float
     config_algoritmo: dict
     veiculo_ids: list[int]
     insumo_ids: list[int]
+    error_message: str | None = None
     data_programada: date | None
     created_at: datetime
     solucoes: list[SolucaoResponse] = []

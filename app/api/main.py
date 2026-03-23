@@ -1,3 +1,4 @@
+import asyncio
 import app.core.env  # noqa: F401 — load .env before app.* imports (session, LLM, etc.)
 
 from contextlib import asynccontextmanager
@@ -5,7 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from sqlalchemy import text
 
-from app.core.logging import setup_logging
+from app.core.logging import install_asyncio_exception_handler, setup_logging
 
 setup_logging()
 from fastapi.middleware.cors import CORSMiddleware
@@ -31,6 +32,19 @@ async def _migrate_roteirizacoes_data_programada(conn) -> None:
     if "data_programada" not in columns:
         await conn.execute(
             text("ALTER TABLE roteirizacoes ADD COLUMN data_programada DATE")
+        )
+
+
+async def _migrate_roteirizacoes_error_message(conn) -> None:
+    """Adiciona coluna error_message à tabela roteirizacoes se não existir."""
+    if conn.dialect.name != "sqlite":
+        return
+
+    result = await conn.execute(text("PRAGMA table_info(roteirizacoes)"))
+    columns = {row[1] for row in result.fetchall()}
+    if "error_message" not in columns:
+        await conn.execute(
+            text("ALTER TABLE roteirizacoes ADD COLUMN error_message VARCHAR")
         )
 
 
@@ -64,11 +78,13 @@ async def _migrate_insumos_city_column(conn) -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    install_asyncio_exception_handler(asyncio.get_running_loop())
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
         await _migrate_roteiros_distance_column(conn)
         await _migrate_roteirizacoes_data_programada(conn)
         await _migrate_insumos_city_column(conn)
+        await _migrate_roteirizacoes_error_message(conn)
     async with async_session() as db:
         await seed_insumos(db)
         await seed_veiculos(db)

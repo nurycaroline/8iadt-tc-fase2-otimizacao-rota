@@ -2,8 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
+from dataclasses import asdict
+from datetime import date
 from typing import Tuple
 
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db.enums import RoteirizacaoStatus
+from app.db.models import Parada, Roteiro, Roteirizacao, Solucao
+from app.db.session import async_session
 from app.ga.distance_matrix import DistanceMatrix
 from app.ga.fitness import calculate_distance, weighted_inversion_penalty
 from app.ga.individual import Stop
@@ -11,6 +20,7 @@ from app.ga.model.insumo_data import InsumoData
 from app.ga.model.parada_result import ParadaResult
 from app.ga.model.roteiro_result import RoteiroResult
 from app.ga.model.solucao_result import SolucaoResult
+from app.ga.model.veiculo_data import VeiculoData
 from app.ga.nsga2 import NSGA2Config, Individual, evaluate, nsga2_generation
 from app.ga.nsga2.population import (
     generate_hybrid,
@@ -19,6 +29,11 @@ from app.ga.nsga2.population import (
     generate_random,
 )
 from app.ga.nsga2.sorting import fast_non_dominated_sort
+from app.ga.tps_multi.tps_config import TPSConfig
+
+from app.services.tsp_optimization import run_tsp_optimization
+
+logger = logging.getLogger(__name__)
 
 ORIGIN: Tuple[float, float] = (-23.5505, -46.6333)
 
@@ -66,9 +81,9 @@ def _assign_objetivo_destaque(unique: list[Individual]) -> list[str | None]:
     return labels
 
 
-async def run_optimization(
+def run_nsga2_optimization(
     insumos: list[InsumoData],
-    veiculo_ids: list[int],
+    veiculos: list[VeiculoData],
     origin: Tuple[float, float] = ORIGIN,
     config: NSGA2Config | None = None,
 ) -> list[SolucaoResult]:
@@ -83,6 +98,7 @@ async def run_optimization(
     if not insumos:
         return []
 
+    veiculo_ids = [v.id for v in veiculos]
     n_vehicles = len(veiculo_ids)
 
     stops = [
@@ -194,3 +210,112 @@ async def run_optimization(
         )
 
     return results
+
+
+async def create_optimization_job(
+    db: AsyncSession,
+    *,
+    insumo_data: list[InsumoData],
+    veiculo_data: list[VeiculoData],
+    insumo_ids: list[int],
+    data_programada: date,
+    origin: tuple[float, float],
+    nsga2_config: NSGA2Config | None = None,
+    tsp_config: TPSConfig | None = None,
+) -> Roteirizacao:
+    """Persist a roteirização as *pendente* and schedule background optimization."""
+    if nsga2_config is None:
+        nsga2_config = NSGA2Config()
+    if tsp_config is None:
+        tsp_config = TPSConfig()
+    roteirizacao = Roteirizacao(
+        status=RoteirizacaoStatus.PENDENTE,
+        origem_lat=origin[0],
+        origem_lon=origin[1],
+        config_algoritmo={
+            "nsga2": nsga2_config.to_dict(),
+            "tsp": asdict(tsp_config),
+        },
+        veiculo_ids=[v.id for v in veiculo_data],
+        insumo_ids=insumo_ids,
+        data_programada=data_programada,
+    )
+    db.add(roteirizacao)
+    await db.commit()
+    await db.refresh(roteirizacao)
+    asyncio.create_task(
+        start_optimization_job(
+            roteirizacao.id,
+            insumo_data,
+            veiculo_data,
+            origin,
+            nsga2_config,
+            tsp_config,
+        )
+    )
+    return roteirizacao
+
+
+async def start_optimization_job(
+    roteirizacao_id: int,
+    insumo_data: list[InsumoData],
+    veiculo_data: list[VeiculoData],
+    origin: tuple[float, float],
+    nsga2_config: NSGA2Config,
+    tsp_config: TPSConfig,
+) -> None:
+    try:
+        async with async_session() as db:
+            roteirizacao = await db.get(Roteirizacao, roteirizacao_id)
+            if roteirizacao is None:
+                logger.error(
+                    "Roteirização %s não encontrada ao iniciar otimização",
+                    roteirizacao_id,
+                )
+                return
+            roteirizacao.status = RoteirizacaoStatus.EXECUTANDO
+            await db.commit()
+
+        nsga2_results, tsp_results = await asyncio.gather(
+            asyncio.to_thread(run_nsga2_optimization, insumo_data, veiculo_data, origin, nsga2_config),
+            asyncio.to_thread(run_tsp_optimization, insumo_data, veiculo_data, origin, tsp_config),
+        )
+        pareto = nsga2_results + tsp_results
+
+        async with async_session() as db:
+            roteirizacao = await db.get(Roteirizacao, roteirizacao_id)
+            if roteirizacao is None:
+                logger.error(
+                    "Roteirização %s não encontrada após otimização", roteirizacao_id
+                )
+                return
+            for sr in pareto:
+                sol = Solucao(
+                    roteirizacao_id=roteirizacao_id,
+                    fitness_distancia=sr.fitness_distancia,
+                    fitness_prioridade=sr.fitness_prioridade,
+                    ranking=sr.ranking,
+                    objetivo_destaque=sr.objetivo_destaque,
+                )
+                for rr in sr.roteiros:
+                    rot = Roteiro(
+                        veiculo_id=rr.veiculo_id,
+                        distancia_total_m=rr.distancia_total_m,
+                        prioridade_penalty=rr.prioridade_penalty,
+                    )
+                    for pr in rr.paradas:
+                        rot.paradas.append(
+                            Parada(insumo_id=pr.insumo_id, sequencia=pr.sequencia)
+                        )
+                    sol.roteiros.append(rot)
+                db.add(sol)
+            roteirizacao.status = RoteirizacaoStatus.CONCLUIDA
+            await db.commit()
+    except Exception as exc:
+        async with async_session() as db:
+            roteirizacao = await db.get(Roteirizacao, roteirizacao_id)
+            if roteirizacao is not None:
+                roteirizacao.status = RoteirizacaoStatus.FALHA
+                roteirizacao.error_message = str(exc)
+                await db.commit()
+        logger.exception("Otimização falhou para roteirização %s", roteirizacao_id)

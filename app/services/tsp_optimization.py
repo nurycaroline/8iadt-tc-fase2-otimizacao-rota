@@ -14,11 +14,11 @@ from app.ga.tps_multi.tps_population import generate_initial_population_delimite
 ORIGIN: Tuple[float, float] = (-23.5505, -46.6333)
 
 
-async def tsp_run_optimization(
-        insumos: list[InsumoData],
-        veiculos: list[VeiculoData],
-        origin: Tuple[float, float] = ORIGIN,
-        config: TPSConfig | None = None,
+def run_tsp_optimization(
+    insumos: list[InsumoData],
+    veiculos: list[VeiculoData],
+    origin: Tuple[float, float] = ORIGIN,
+    config: TPSConfig | None = None,
 ) -> list[SolucaoResult]:
     if config is None:
         config = TPSConfig()
@@ -27,8 +27,12 @@ async def tsp_run_optimization(
         return []
 
     origem_dict = {
-        'id': 0, 'latitude': origin[0], 'longitude': origin[1],
-        'prioridade': 0, 'volume_m3': 0, 'peso_gr': 0
+        "id": 0,
+        "latitude": origin[0],
+        "longitude": origin[1],
+        "prioridade": 0,
+        "volume_m3": 0,
+        "peso_gr": 0,
     }
     insumos_com_origem = [InsumoData(**origem_dict)] + insumos
 
@@ -39,7 +43,7 @@ async def tsp_run_optimization(
 
     best_metrics = {}
 
-    for gen in range(config.n_generations):
+    for _gen in range(config.n_generations):
         population, best_metrics = tps_multi_generation(
             population, origin, distance_matrix, config, veiculos
         )
@@ -69,7 +73,7 @@ async def tsp_run_optimization(
         dist_m = calculate_distance(
             path=path_coords,
             origin=origin,
-            distance_matrix=distance_matrix
+            distance_matrix=distance_matrix,
         )
 
         priorities_list = [int(s.prioridade) for s in route]
@@ -92,8 +96,8 @@ async def tsp_run_optimization(
         )
 
     solucao = SolucaoResult(
-        fitness_distancia=round(best_metrics.get('distancia_score', 0.0), 2),
-        fitness_prioridade=round(best_metrics.get('prioridade_penalty', 0.0), 4),
+        fitness_distancia=round(best_metrics.get("distancia_score", 0.0), 2),
+        fitness_prioridade=round(best_metrics.get("prioridade_penalty", 0.0), 4),
         ranking=4,
         objetivo_destaque="tsp",
         roteiros=roteiros,
