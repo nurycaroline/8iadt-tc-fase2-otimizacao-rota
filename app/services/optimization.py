@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from dataclasses import asdict
 from datetime import date
 from typing import Tuple
 
@@ -234,7 +233,7 @@ async def create_optimization_job(
         origem_lon=origin[1],
         config_algoritmo={
             "nsga2": nsga2_config.to_dict(),
-            "tsp": asdict(tsp_config),
+            "tsp": tsp_config.to_dict(),
         },
         veiculo_ids=[v.id for v in veiculo_data],
         insumo_ids=insumo_ids,
