@@ -14,7 +14,7 @@ from app.ga.tps_multi.tps_population import generate_initial_population_delimite
 ORIGIN: Tuple[float, float] = (-23.5505, -46.6333)
 
 
-async def tsp_run_optimization(
+def run_tsp_optimization(
         insumos: list[InsumoData],
         veiculos: list[VeiculoData],
         origin: Tuple[float, float] = ORIGIN,
