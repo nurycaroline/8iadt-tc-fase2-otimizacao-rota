@@ -2,7 +2,7 @@ import pytest
 import pygame
 from unittest.mock import MagicMock, patch
 
-from app.ga.draw_functions import draw_locations, draw_paths, draw_priority_bar, draw_controls_info
+from scripts._draw_functions import draw_locations, draw_paths, draw_priority_bar, draw_controls_info
 
 
 @pytest.fixture
