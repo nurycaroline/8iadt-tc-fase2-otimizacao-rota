@@ -28,7 +28,7 @@ dependencies = [
 
 [project.optional-dependencies]
 gui = ["pygame==2.6.1"]
-dev = ["pytest>=7.0.0", "black>=23.0.0"]
+dev = ["pytest>=7.0.0", "black>=23.0.0", "httpx>=0.24", "pytest-asyncio"]
 
 [tool.setuptools.packages.find]
 where = ["."]
