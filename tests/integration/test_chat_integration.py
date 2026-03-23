@@ -1,5 +1,6 @@
 import pytest
 from unittest.mock import patch
+from app.db.enums import SolucaoAlgoritmo
 from app.db.models import Veiculo, Roteirizacao, Solucao, Roteiro, Parada
 from datetime import date, datetime
 
@@ -41,7 +42,8 @@ async def test_chat_fluxo_minha_rota_sem_api_key(client, db_session):
         ranking=1,
         fitness_distancia=5000,
         fitness_prioridade=0,
-        objetivo_destaque="distancia"
+        objetivo_destaque="distancia",
+        algoritmo=SolucaoAlgoritmo.NSGA2
     )
     db_session.add(solucao)
     await db_session.flush()

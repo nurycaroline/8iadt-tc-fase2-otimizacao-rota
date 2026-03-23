@@ -8,9 +8,9 @@ def test_get_deliveries_from_csv_success():
     """Verifica se a leitura de um CSV válido retorna a lista de tuplas correta."""
     # Simulamos o conteúdo de um arquivo CSV
     csv_content = (
-        "latitude,longitude,prioridade\n"
-        "-23.5505,-46.6333,1\n"
-        "-23.5611,-46.6559,2\n"
+        "latitude,longitude,prioridade,cidade\n"
+        "-23.5505,-46.6333,1,sao_paulo\n"
+        "-23.5611,-46.6559,2,florianopolis\n"
     )
 
     # Fazemos o patch da função 'open' nativa para retornar nosso conteúdo simulado
@@ -18,8 +18,8 @@ def test_get_deliveries_from_csv_success():
         deliveries = get_deliveries_from_csv("dummy_path.csv")
 
         assert len(deliveries) == 2
-        # Verifica o primeiro item: (lat, lon, priority)
-        assert deliveries[0] == (-23.5505, -46.6333, 1)
+        # Verifica o primeiro item: (lat, lon, priority, city)
+        assert deliveries[0] == (-23.5505, -46.6333, 1, "sao_paulo")
         # Verifica tipos de dados
         assert isinstance(deliveries[0][0], float)
         assert isinstance(deliveries[0][2], int)

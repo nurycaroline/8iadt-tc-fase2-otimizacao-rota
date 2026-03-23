@@ -186,6 +186,12 @@ uvicorn app.api.main:app --reload
 streamlit run app/ui/Home.py --server.port=8501
 ```
 
+### Testes (unit + integration)
+
+```bash
+source .venv/bin/activate && pytest -q
+```
+
 ---
 
 ## 💬 Chat Inteligente (LLM)

@@ -1,10 +1,11 @@
 import pytest
 from unittest.mock import MagicMock, patch
 from app.ga.model.insumo_data import InsumoData
+from app.ga.model.veiculo_data import VeiculoData
 from app.ga.nsga2.config import NSGA2Config
 from app.ga.nsga2.individual import Individual
 from app.ga.individual import Stop
-from app.services.optimization import _assign_objetivo_destaque, run_optimization
+from app.services.optimization import _assign_objetivo_destaque, run_nsga2_optimization
 
 
 @pytest.fixture
@@ -58,12 +59,12 @@ async def test_run_optimization_flow(mock_sort, mock_gen, mock_insumos):
     mock_gen.return_value = [mock_ind]
     mock_sort.return_value = [[mock_ind]]  # Rank 0
 
-    veiculo_ids = [10]
+    veiculos = [VeiculoData(id=1, capacidade_kg=100, volume_m3=10)]
 
     # Agora a DistanceMatrix encontrará a coordenada no mapeamento interno
-    results = await run_optimization(
+    results = run_nsga2_optimization(
         mock_insumos,
-        veiculo_ids,
+        veiculos,
         config=NSGA2Config(n_generations=1)
     )
 

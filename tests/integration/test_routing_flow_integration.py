@@ -37,14 +37,16 @@ async def test_full_routing_flow(client):
     }
 
     opt = await client.post("/roteirizacoes/otimizar", json=payload)
-    assert opt.status_code == 200
+    assert opt.status_code == 202
 
     rid = opt.json()["id"]
 
     # Buscar roteirização
     get_resp = await client.get(f"/roteirizacoes/{rid}")
     assert get_resp.status_code == 200
-    assert get_resp.json()["status"] == "concluida"
+    assert get_resp.json()["status"] == "pendente"
+
+    # TODO: como validar que está executando?
 
     # Listar roteirizações
     list_resp = await client.get("/roteirizacoes/")
