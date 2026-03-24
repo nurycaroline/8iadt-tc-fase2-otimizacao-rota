@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Insumos — mapa por cidade</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+  <style>
+    :root {
+      font-family: system-ui, sans-serif;
+      color: #1a1a1a;
+      line-height: 1.4;
+    }
+    body { margin: 0; display: flex; flex-direction: column; min-height: 100vh; }
+    header {
+      padding: 0.75rem 1rem;
+      border-bottom: 1px solid #ccc;
+      display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center;
+      background: #f8f8f8;
+    }
+    header label { display: flex; align-items: center; gap: 0.35rem; font-size: 0.9rem; }
+    main { flex: 1; display: grid; grid-template-columns: 1fr 320px; min-height: 0; }
+    @media (max-width: 900px) {
+      main { grid-template-columns: 1fr; }
+    }
+    #map { min-height: 420px; width: 100%; }
+    aside {
+      border-left: 1px solid #ccc;
+      padding: 1rem;
+      overflow: auto;
+      background: #fff;
+      font-size: 0.9rem;
+    }
+    @media (max-width: 900px) {
+      aside { border-left: none; border-top: 1px solid #ccc; max-height: 40vh; }
+    }
+    aside h2 { margin: 0 0 0.5rem; font-size: 1rem; }
+    aside dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 0.75rem; }
+    aside dt { color: #555; font-weight: 600; }
+    aside dd { margin: 0; }
+    aside .placeholder { color: #777; font-style: italic; }
+    section.csv-out {
+      border-top: 1px solid #ccc;
+      padding: 1rem;
+      background: #fafafa;
+    }
+    section.csv-out h2 { margin: 0 0 0.5rem; font-size: 1rem; }
+    pre#csvOut {
+      margin: 0;
+      padding: 0.75rem;
+      background: #1e1e1e;
+      color: #d4d4d4;
+      font-size: 11px;
+      overflow: auto;
+      max-height: 240px;
+      border-radius: 4px;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+    .hint { font-size: 0.8rem; color: #666; margin-top: 0.5rem; }
+    button { cursor: pointer; padding: 0.35rem 0.65rem; }
+    select, input[type="file"] { font: inherit; }
+    .error { color: #b00020; font-size: 0.85rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <label>CSV <input type="file" id="fileCsv" accept=".csv,text/csv" /></label>
+    <button type="button" id="btnFetch" title="Só funciona se abrir esta pasta via servidor HTTP">Carregar insumos.csv (HTTP)</button>
+    <label>Cidade
+      <select id="citySelect" disabled>
+        <option value="">— carregue o CSV —</option>
+      </select>
+    </label>
+    <span id="err" class="error" role="status"></span>
+  </header>
+  <main>
+    <div id="map"></div>
+    <aside>
+      <h2>Insumo selecionado</h2>
+      <div id="detail"><p class="placeholder">Clique em um marcador no mapa.</p></div>
+      <p class="hint">Arraste o marcador para atualizar latitude e longitude. O CSV abaixo reflete todas as linhas do arquivo carregado.</p>
+    </aside>
+  </main>
+  <section class="csv-out">
+    <h2>CSV atualizado</h2>
+    <pre id="csvOut"></pre>
+  </section>
+
+  <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script>
+(function () {
+  const HEADERS = ["latitude", "longitude", "remedio", "prioridade", "volume_m3", "peso_gr", "cidade", "endereco"];
+
+  /** @type {{ cells: string[], _marker?: L.Marker }[]} */
+  let rows = [];
+  let map = null;
+  let layerGroup = null;
+  let selectedIndex = -1;
+
+  const fileCsv = document.getElementById("fileCsv");
+  const btnFetch = document.getElementById("btnFetch");
+  const err = document.getElementById("err");
+  const detail = document.getElementById("detail");
+  const csvOut = document.getElementById("csvOut");
+
+  function getCitySelect() { return document.getElementById("citySelect"); }
+
+  function setErr(msg) {
+    err.textContent = msg || "";
+  }
+
+  function parseCSVLine(line) {
+    const out = [];
+    let cur = "";
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i++) {
+      const c = line[i];
+      if (inQuotes) {
+        if (c === '"') {
+          if (line[i + 1] === '"') {
+            cur += '"';
+            i++;
+          } else {
+            inQuotes = false;
+          }
+        } else {
+          cur += c;
+        }
+      } else {
+        if (c === '"') inQuotes = true;
+        else if (c === ",") {
+          out.push(cur);
+          cur = "";
+        } else cur += c;
+      }
+    }
+    out.push(cur);
+    return out;
+  }
+
+  function parseCSV(text) {
+    const t = text.replace(/^\uFEFF/, "");
+    const lines = t.split(/\r?\n/).filter((ln) => ln.length > 0);
+    if (lines.length < 2) throw new Error("CSV vazio ou sem dados.");
+    const header = parseCSVLine(lines[0]).map((h) => h.trim());
+    if (header.length !== HEADERS.length || header.some((h, i) => h !== HEADERS[i])) {
+      throw new Error("Cabeçalho esperado: " + HEADERS.join(","));
+    }
+    const data = [];
+    for (let r = 1; r < lines.length; r++) {
+      const cells = parseCSVLine(lines[r]);
+      if (cells.length !== HEADERS.length) {
+        throw new Error("Linha " + (r + 1) + ": esperado " + HEADERS.length + " colunas.");
+      }
+      data.push({ cells: cells.slice() });
+    }
+    return data;
+  }
+
+  function escapeField(s) {
+    if (s == null) return "";
+    const str = String(s);
+    if (/[",\r\n]/.test(str)) return '"' + str.replace(/"/g, '""') + '"';
+    return str;
+  }
+
+  function rowsToCSV(dataRows) {
+    const line = (cells) => cells.map(escapeField).join(",");
+    return [line(HEADERS)].concat(dataRows.map((r) => line(r.cells))).join("\n");
+  }
+
+  function uniqueCities(dataRows) {
+    const idx = HEADERS.indexOf("cidade");
+    const s = new Set();
+    for (const r of dataRows) s.add(r.cells[idx]);
+    return [...s].sort();
+  }
+
+  function initMap() {
+    if (map) return;
+    map = L.map("map", { zoomControl: true });
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+      attribution: "&copy; OpenStreetMap",
+    }).addTo(map);
+    layerGroup = L.layerGroup().addTo(map);
+  }
+
+  function clearMarkers() {
+    if (!layerGroup) return;
+    layerGroup.clearLayers();
+    for (const r of rows) delete r._marker;
+  }
+
+  function renderMarkersForCity(city) {
+    if (!map || !layerGroup) return;
+    clearMarkers();
+    const latI = HEADERS.indexOf("latitude");
+    const lonI = HEADERS.indexOf("longitude");
+    const cityI = HEADERS.indexOf("cidade");
+    const remedioI = HEADERS.indexOf("remedio");
+    const bounds = [];
+
+    rows.forEach((row, index) => {
+      if (row.cells[cityI] !== city) return;
+      const lat = parseFloat(row.cells[latI]);
+      const lon = parseFloat(row.cells[lonI]);
+      if (Number.isNaN(lat) || Number.isNaN(lon)) return;
+      const m = L.marker([lat, lon], { draggable: true, title: row.cells[remedioI] });
+      m.addTo(layerGroup);
+      row._marker = m;
+      bounds.push([lat, lon]);
+
+      m.on("click", () => {
+        selectedIndex = index;
+        showDetail(index);
+      });
+      m.on("dragend", (e) => {
+        const ll = e.target.getLatLng();
+        row.cells[latI] = ll.lat.toFixed(6);
+        row.cells[lonI] = ll.lng.toFixed(6);
+        refreshCsvPre();
+        if (selectedIndex === index) showDetail(index);
+      });
+    });
+
+    if (bounds.length === 0) {
+      map.setView([-14.235, -51.9253], 4);
+      return;
+    }
+    map.fitBounds(bounds, { padding: [28, 28], maxZoom: 14 });
+  }
+
+  function showDetail(index) {
+    if (index < 0 || index >= rows.length) {
+      detail.innerHTML = '<p class="placeholder">Clique em um marcador no mapa.</p>';
+      return;
+    }
+    const c = rows[index].cells;
+    const bits = HEADERS.map((h, i) => "<dt>" + h + "</dt><dd>" + escapeHtml(c[i]) + "</dd>").join("");
+    detail.innerHTML = "<dl>" + bits + "</dl>";
+  }
+
+  function escapeHtml(s) {
+    const d = document.createElement("div");
+    d.textContent = s;
+    return d.innerHTML;
+  }
+
+  function refreshCsvPre() {
+    csvOut.textContent = rowsToCSV(rows);
+  }
+
+  function loadData(text) {
+    setErr("");
+    try {
+      rows = parseCSV(text);
+    } catch (e) {
+      setErr(e.message || String(e));
+      return;
+    }
+    const citySel = getCitySelect();
+    const cities = uniqueCities(rows);
+    citySel.innerHTML = cities.map((c) => "<option value=\"" + encodeURIComponent(c) + "\">" + escapeHtml(c) + "</option>").join("");
+    citySel.disabled = false;
+    citySel.selectedIndex = 0;
+    initMap();
+    applyCityFilter();
+    refreshCsvPre();
+  }
+
+  function applyCityFilter() {
+    const citySel = getCitySelect();
+    const v = citySel.value;
+    const city = v ? decodeURIComponent(v) : "";
+    if (!city) return;
+    renderMarkersForCity(city);
+  }
+
+  fileCsv.addEventListener("change", (e) => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    const reader = new FileReader();
+    reader.onload = () => loadData(String(reader.result || ""));
+    reader.readAsText(f, "UTF-8");
+  });
+
+  btnFetch.addEventListener("click", async () => {
+    setErr("");
+    try {
+      const res = await fetch("insumos.csv", { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status + " — use o seletor de arquivo ou sirva esta pasta (ex.: python -m http.server).");
+      loadData(await res.text());
+    } catch (e) {
+      setErr(e.message || String(e));
+    }
+  });
+
+  getCitySelect().addEventListener("change", () => {
+    selectedIndex = -1;
+    showDetail(-1);
+    applyCityFilter();
+  });
+})();
+  </script>
+</body>
+</html>

@@ -21,7 +21,7 @@ router = APIRouter(prefix="/roteirizacoes", tags=["roteirizacoes"])
 
 ORIGENS_POR_CIDADE: dict[str, tuple[float, float]] = {
     "sao_paulo": (-23.5505, -46.6333),
-    "florianopolis": (-27.5949, -48.5482),
+    "florianopolis": (-27.6002, -48.5430),
     "blumenau": (-26.9155, -49.0709),
     "curitiba": (-25.4290, -49.2671),
 }
