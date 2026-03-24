@@ -271,7 +271,14 @@ def run_tps_optimization(
 
     for gen in range(config.n_generations):
         population, best_metrics = tps_multi_generation(
-            population, origin, distance_matrix, config, veiculos, normalizer, penalty
+            population,
+            origin,
+            distance_matrix,
+            gen,
+            config,
+            veiculos,
+            normalizer,
+            penalty,
         )
 
     best_individual = population[0]

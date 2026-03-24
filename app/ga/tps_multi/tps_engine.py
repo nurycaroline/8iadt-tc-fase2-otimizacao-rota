@@ -1,5 +1,4 @@
 import copy
-import itertools
 from typing import List
 import logging
 
@@ -10,8 +9,6 @@ from app.ga.tps_multi.tps_crossover import crossover
 from app.ga.tps_multi.tps_fitness_normalizer import FitnessNormalizer
 from app.ga.tps_multi.tps_mutation import mutate
 from app.ga.tps_multi.tps_selection import select_parents
-
-generation_counter = itertools.count(start=1)
 
 logger = logging.getLogger(__name__)
 
@@ -172,6 +169,7 @@ def tps_multi_generation(
         population,
         origin,
         distance_matrix,
+        generation,
         config: TPSConfig,
         vehicles: List[VeiculoData],
         normalizer, penalty
@@ -181,8 +179,6 @@ def tps_multi_generation(
         population, distance_matrix, vehicles, origin, config,
                       normalizer, penalty
     )
-
-    generation = next(generation_counter)
 
     # 2. Inicia a nova população com Elitismo
     new_population = [copy.deepcopy(population[0])]

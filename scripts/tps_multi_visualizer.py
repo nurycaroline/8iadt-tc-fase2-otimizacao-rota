@@ -281,7 +281,7 @@ while running:
 
     # Evolução contínua (removido status running da UI conforme pedido)
     t0 = time.perf_counter()
-    population, best_metrics = tps_multi_generation(population, ORIGIN_COORD, distance_matrix, CONFIG, vehicles,
+    population, best_metrics = tps_multi_generation(population, ORIGIN_COORD, distance_matrix, gen, CONFIG, vehicles,
                       normalizer, penalty)
     gen_ms = (time.perf_counter() - t0) * 1000
     gen += 1

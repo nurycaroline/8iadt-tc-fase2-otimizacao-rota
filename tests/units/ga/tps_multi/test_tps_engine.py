@@ -49,7 +49,7 @@ def test_tps_multi_generation_elitism(mock_insumos, mock_vehicles, mock_dist_mat
     # Criar população inicial com 4 indivíduos
     pop = [{"rota": mock_insumos, "quebras": [5]} for _ in range(4)]
 
-    new_pop, best_met = tps_multi_generation(pop, origin, mock_dist_matrix, config, mock_vehicles, normalizer, penalty)
+    new_pop, best_met = tps_multi_generation(pop, origin, mock_dist_matrix, 1, config, mock_vehicles, normalizer, penalty)
 
     assert len(new_pop) == 4
     assert "total" in best_met
