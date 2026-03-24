@@ -66,6 +66,41 @@ class TestChatParsing(unittest.TestCase):
         self.assertEqual(h["intent"], "programacao_entregas")
         self.assertEqual(h["periodo"], "ultimos_12_meses")
 
+    def test_heuristic_lista_medicamentos(self) -> None:
+        h = chat_routes._heuristic_lista_medicamentos_args("Me manda a listagem dos medicamentos")
+        self.assertIsNotNone(h)
+        assert h is not None
+        self.assertEqual(h["intent"], "lista_medicamentos")
+
+    def test_heuristic_lista_medicamentos_respeita_relatorio(self) -> None:
+        self.assertIsNone(
+            chat_routes._heuristic_lista_medicamentos_args("Relatório por medicamento da semana")
+        )
+
+    def test_heuristic_lista_medicamentos_respeita_rotas(self) -> None:
+        self.assertIsNone(
+            chat_routes._heuristic_lista_medicamentos_args("Quais medicamentos na rota de hoje")
+        )
+
+    def test_infer_campos_lista_medicamentos(self) -> None:
+        self.assertEqual(
+            chat_routes._infer_campos_lista_medicamentos("lista com peso e volume"),
+            ["peso", "volume"],
+        )
+        self.assertEqual(
+            chat_routes._infer_campos_lista_medicamentos("medicamentos com prioridade"),
+            ["prioridade"],
+        )
+
+    def test_heuristic_lista_medicamentos_com_campos(self) -> None:
+        h = chat_routes._heuristic_lista_medicamentos_args(
+            "Listagem dos medicamentos com peso e prioridade"
+        )
+        self.assertIsNotNone(h)
+        assert h is not None
+        self.assertEqual(h["intent"], "lista_medicamentos")
+        self.assertEqual(h.get("lista_medicamentos_campos"), ["prioridade", "peso"])
+
     @patch.object(chat_routes, "_sao_paulo_now")
     def test_parse_routes_period_today_tomorrow_nextweek(self, mock_now) -> None:
         fixed = datetime(2026, 3, 18, 12, 0, 0, tzinfo=ZoneInfo("America/Sao_Paulo"))

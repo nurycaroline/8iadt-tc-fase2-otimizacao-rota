@@ -204,6 +204,110 @@ def _infer_periodo_from_history(history: list[dict[str, str]]) -> str:
 # ---------------------------------------------------------------------------
 
 
+def _infer_campos_lista_medicamentos(lowered: str) -> list[str]:
+    """Detecta se o usuário pediu colunas além do nome (cadastro de insumos)."""
+    out: list[str] = []
+    if re.search(r"\bprioridades?\b", lowered):
+        out.append("prioridade")
+    if re.search(r"\bpeso\b", lowered) or "gramas" in lowered:
+        out.append("peso")
+    if re.search(r"\bvolume\b", lowered) or "m³" in lowered or "m3" in lowered or "m^3" in lowered:
+        out.append("volume")
+    # ordem estável: prioridade, peso, volume
+    order = ("prioridade", "peso", "volume")
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for k in order:
+        if k in out and k not in seen:
+            seen.add(k)
+            ordered.append(k)
+    return ordered
+
+
+def _normalize_lista_medicamentos_campos(raw: Any) -> list[str] | None:
+    """Normaliza argumentos da tool ou None."""
+    if raw is None:
+        return None
+    if isinstance(raw, str):
+        raw = [raw]
+    if not isinstance(raw, list):
+        return None
+    allowed = {"peso", "volume", "prioridade"}
+    out: list[str] = []
+    for x in raw:
+        if not isinstance(x, str):
+            continue
+        k = x.strip().lower()
+        if k in allowed and k not in out:
+            out.append(k)
+    order = ("prioridade", "peso", "volume")
+    return [k for k in order if k in out] if out else None
+
+
+def _heuristic_lista_medicamentos_args(user_input: str) -> dict | None:
+    """
+    Lista nomes de medicamentos do cadastro (insumos), sem mapa nem dados de rota.
+    Por padrão só nomes; se o texto pedir peso, volume ou prioridade, inclui essas colunas.
+    Não rouba pedidos de relatório formal (palavra 'relatório').
+    """
+    lowered = _nfc_lower(user_input)
+    if "relatório" in lowered or "relatorio" in lowered:
+        return None
+    if re.search(r"\brotas?\b", lowered):
+        return None
+    if any(
+        w in lowered
+        for w in (
+            "roteiro",
+            "roteirização",
+            "roteirizacao",
+            "entrega #",
+        )
+    ):
+        return None
+    phrases = (
+        "lista de medicamentos",
+        "listar medicamentos",
+        "listagem de medicamentos",
+        "listagem dos medicamentos",
+        "quais medicamentos",
+        "quais os medicamentos",
+        "medicamentos cadastrados",
+        "nome dos medicamentos",
+        "nomes dos medicamentos",
+        "medicamentos existentes",
+        "todos os medicamentos",
+        "catalogo de medicamentos",
+        "catálogo de medicamentos",
+    )
+    campos = _infer_campos_lista_medicamentos(lowered)
+    has_med = "medicamento" in lowered
+    matches_phrase = any(p in lowered for p in phrases)
+    matches_alt = bool(campos) and has_med and any(
+        k in lowered
+        for k in (
+            "lista",
+            "listagem",
+            "listar",
+            "quais",
+            "mostre",
+            "traga",
+            "cadastro",
+            "cadastrados",
+            "catálogo",
+            "catalogo",
+            "nome",
+            "nomes",
+        )
+    )
+    if not matches_phrase and not matches_alt:
+        return None
+    args: dict[str, Any] = {"intent": "lista_medicamentos"}
+    if campos:
+        args["lista_medicamentos_campos"] = campos
+    return args
+
+
 def _heuristic_relatorio_args(user_input: str) -> dict | None:
     """
     Pedidos explícitos de relatório/listagem → consulta ao banco (não confundir com gerar rotas na UI).
@@ -1131,11 +1235,13 @@ def _centroid_paradas_rotas_top(rtops: list[dict]) -> tuple[float, float] | None
 def _map_payload_for_chat_context(ctx: dict | None) -> dict | None:
     """
     Monta dados para o mapa PyDeck no chat (mesma lógica visual da roteirização).
+    Mapa só para consultas de rotas (roteirização/paradas ordenadas), não para programação
+    de entregas nem listagens de medicamentos.
     """
     if not ctx:
         return None
     t = ctx.get("tipo_resposta")
-    if t not in ("rotas_periodo", "programacao_entregas"):
+    if t != "rotas_periodo":
         return None
     rotas = ctx.get("rotas") or []
     if not rotas:
@@ -1236,6 +1342,15 @@ def _compose_rotas_periodo_reply(ctx: dict) -> str:
     return ex.get("texto_formatado") or ""
 
 
+def _maybe_reply_lista_medicamentos(ctx: dict) -> ChatResponse | None:
+    if ctx.get("tipo_resposta") != "lista_medicamentos":
+        return None
+    ex = ctx.get("exibicao_simplificada") or {}
+    if not ex.get("texto_formatado"):
+        return None
+    return ChatResponse(reply=ex["texto_formatado"], map_payload=None)
+
+
 def _maybe_reply_rotas_simplificado(ctx: dict) -> ChatResponse | None:
     t = ctx.get("tipo_resposta")
     if t not in ("rotas_periodo", "programacao_entregas"):
@@ -1256,6 +1371,8 @@ def _maybe_reply_rotas_simplificado(ctx: dict) -> ChatResponse | None:
 
 def _should_skip_second_llm(ctx: dict) -> bool:
     t = ctx.get("tipo_resposta")
+    if t == "lista_medicamentos":
+        return True
     if t in ("rotas_minhas_sem_filtro", "rotas_minhas_placa_nao_encontrada", "rotas_veiculo_sem_filtro", "instrucoes_minhas_paradas_sem_filtro"):
         return True
     if t == "rotas_periodo":
@@ -2304,6 +2421,67 @@ async def _context_for_daily(db: AsyncSession, period: Period, entrega_limit: in
 
 
 # ---------------------------------------------------------------------------
+# Lista de medicamentos (cadastro)
+# ---------------------------------------------------------------------------
+
+
+async def _context_for_lista_medicamentos(
+    db: AsyncSession,
+    campos_extras: list[str] | None = None,
+) -> dict:
+    """
+    Cadastro de insumos: por padrão só nomes distintos (`remedio`);
+    com `campos_extras` (peso, volume, prioridade) monta tabela uma linha por insumo.
+    """
+    extras = list(campos_extras or [])
+    if not extras:
+        stmt = select(Insumo.remedio)
+        rows = list((await db.execute(stmt)).scalars().all())
+        names = sorted({(r or "").strip() for r in rows if r and (r or "").strip()})
+        if not names:
+            texto = "### Medicamentos cadastrados\n\n*Nenhum medicamento cadastrado no sistema.*"
+        else:
+            texto = "### Medicamentos cadastrados\n\n" + "\n".join(f"- {n}" for n in names)
+        base_usada: dict[str, Any] = {"medicamentos_distintos": len(names)}
+    else:
+        stmt = select(Insumo).order_by(Insumo.remedio, Insumo.id)
+        insumos = list((await db.execute(stmt)).scalars().all())
+        if not insumos:
+            texto = "### Medicamentos cadastrados\n\n*Nenhum medicamento cadastrado no sistema.*"
+            base_usada = {"insumos_linhas": 0, "colunas": extras}
+        else:
+            headers: list[str] = ["Medicamento"]
+            for key in extras:
+                if key == "prioridade":
+                    headers.append("Prioridade")
+                elif key == "peso":
+                    headers.append("Peso (g)")
+                elif key == "volume":
+                    headers.append("Volume (m³)")
+            sep = "| " + " | ".join(["---"] * len(headers)) + " |"
+            head = "| " + " | ".join(headers) + " |"
+            body_lines: list[str] = []
+            for ins in insumos:
+                cells: list[str] = [(ins.remedio or "").strip() or "—"]
+                for key in extras:
+                    if key == "prioridade":
+                        cells.append(_PRIORIDADE_LABEL.get(ins.prioridade, str(ins.prioridade)))
+                    elif key == "peso":
+                        cells.append("—" if ins.peso_gr is None else str(ins.peso_gr))
+                    elif key == "volume":
+                        cells.append("—" if ins.volume_m3 is None else str(ins.volume_m3))
+                body_lines.append("| " + " | ".join(cells) + " |")
+            texto = "### Medicamentos cadastrados\n\n" + "\n".join([head, sep] + body_lines)
+            base_usada = {"insumos_linhas": len(insumos), "colunas": extras}
+    return {
+        "tipo_resposta": "lista_medicamentos",
+        "periodo_considerado": {"label": "Cadastro de insumos"},
+        "base_usada": base_usada,
+        "exibicao_simplificada": {"texto_formatado": texto},
+    }
+
+
+# ---------------------------------------------------------------------------
 # Execute logística tool
 # ---------------------------------------------------------------------------
 
@@ -2319,6 +2497,12 @@ async def _execute_logistica_tool(db: AsyncSession, args: dict, user_input: str)
     veiculo_id_arg = args.get("veiculo_id")
     placa_arg = args.get("placa")
     riz_id_arg = args.get("roteirizacao_id")
+
+    if intent == "lista_medicamentos":
+        campos = _normalize_lista_medicamentos_campos(args.get("lista_medicamentos_campos"))
+        if not campos:
+            campos = _infer_campos_lista_medicamentos(lowered)
+        return await _context_for_lista_medicamentos(db, campos if campos else None)
 
     period = _resolve_period_for_tool(args, user_input, periodo_key)
 
@@ -2535,6 +2719,9 @@ async def _run_logistica_and_reply(
 ) -> ChatResponse:
     """Executa a tool e monta a resposta (direta ou via LLM com JSON)."""
     ctx = await _execute_logistica_tool(db=db, args=args, user_input=user_input)
+    lista = _maybe_reply_lista_medicamentos(ctx)
+    if lista is not None:
+        return lista
     simp = _maybe_reply_rotas_simplificado(ctx)
     if simp is not None:
         return simp
@@ -2572,6 +2759,12 @@ async def process_chat_message(
 
     if _should_direct_to_ui(lowered):
         return ChatResponse(reply=_build_ui_instructions_message())
+
+    lista_heur = _heuristic_lista_medicamentos_args(user_input)
+    if lista_heur is not None:
+        return await _run_logistica_and_reply(
+            db, user_input=user_input, args=lista_heur, history=history
+        )
 
     rel_heur = _heuristic_relatorio_args(user_input)
     if rel_heur is not None:
@@ -2613,6 +2806,9 @@ async def process_chat_message(
         history=history,
     )
 
+    lista2 = _maybe_reply_lista_medicamentos(tool_ctx)
+    if lista2 is not None:
+        return lista2
     simp = _maybe_reply_rotas_simplificado(tool_ctx)
     if simp is not None:
         return simp

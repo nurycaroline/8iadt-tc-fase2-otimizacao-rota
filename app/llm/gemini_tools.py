@@ -27,12 +27,15 @@ CONSULTAR_BASE_LOGISTICA_DECL = FunctionDeclaration(
                     "instrucoes_motorista",
                     "resumo_roteirizacao",
                     "sugestoes_melhoria",
+                    "lista_medicamentos",
                 ],
                 "description": (
                     "rotas_todas: rotas programadas de todos os veículos; "
                     "rotas_minhas: rotas do veículo do usuário (exige veiculo_id ou placa); "
                     "rotas_veiculo: rotas de um veículo específico (exige veiculo_id ou placa); "
                     "programacao_entregas: mesma base de rotas/paradas no período; "
+                    "lista_medicamentos: medicamentos cadastrados (insumos); por padrão só nomes; "
+                    "use lista_medicamentos_campos se o usuário pedir peso, volume e/ou prioridade; "
                     "estatisticas: contagens, medicamentos, prioridades; "
                     "relatorio: relatórios com métricas (diário/semanal/agregados) sobre dados já salvos — não é criar rota na UI; "
                     "instrucoes_motorista: instruções de rota (usa roteirizacao_id se informado, senão última); "
@@ -106,6 +109,18 @@ CONSULTAR_BASE_LOGISTICA_DECL = FunctionDeclaration(
                     "otimizacao_semanal",
                 ],
                 "description": "Usado quando intent=relatorio.",
+            },
+            "lista_medicamentos_campos": {
+                "type": "array",
+                "items": {
+                    "type": "string",
+                    "enum": ["peso", "volume", "prioridade"],
+                },
+                "description": (
+                    "Quando intent=lista_medicamentos: colunas extras além do nome. "
+                    "Inclua apenas o que o usuário pediu (ex.: só ['peso'], ou ['peso','prioridade']). "
+                    "Se não pedir extras, omita este campo."
+                ),
             },
         },
         "required": ["intent"],
