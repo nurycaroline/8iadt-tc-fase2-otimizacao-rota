@@ -74,7 +74,7 @@ def _ids_from_dataframe_selection(df: pd.DataFrame, state_key: str) -> list[int]
     return out
 
 
-st.header("Criar Entrega")
+st.header("Criar Roteirização")
 st.write("Selecione veículos e insumos para gerar rotas otimizadas via algoritmo genético.")
 
 col_data, col_cidade = st.columns(2)

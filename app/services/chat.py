@@ -1403,7 +1403,7 @@ def _build_ui_instructions_message() -> str:
         "Para gerar rotas no sistema, use a **interface gráfica** (não o chat):\n\n"
         "| Passo | Ação |\n"
         "|:-----:|------|\n"
-        "| 1 | Abra a página **Criar Entrega** |\n"
+        "| 1 | Abra a página **Criar Roteirização** |\n"
         "| 2 | Selecione 1 ou mais **veículos** |\n"
         "| 3 | Selecione 1 ou mais **insumos** |\n"
         "| 4 | Clique em **Criar plano de entrega** |\n\n"

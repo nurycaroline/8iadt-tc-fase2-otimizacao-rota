@@ -14,7 +14,7 @@ st.set_page_config(
     layout="wide",
 )
 
-rota = st.Page("pages/rota.py", title="Criar Entrega", icon="📦", default=True)
+rota = st.Page("pages/rota.py", title="Criar Roteirização", icon="📦", default=True)
 roteirizacao = st.Page("pages/roteirizacao.py", title="Roteirizações", icon="✅")
 insumos = st.Page("pages/insumos.py", title="Cad. Insumos", icon="💊")
 veiculos = st.Page("pages/veiculos.py", title="Cad. Veículos", icon="🚚")

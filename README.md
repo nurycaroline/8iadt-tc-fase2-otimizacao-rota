@@ -256,7 +256,7 @@ Antes de qualquer otimização, o sistema exige a alimentação da base de dados
 * **Veículos:** Define a frota disponível. O sistema utiliza as capacidades de carga (kg) e volumétrica (m³) cadastradas aqui como restrições "hard" durante a fase de divisão de rotas no algoritmo genético.
 
 ### 🖥️ Roteirização na interface (Streamlit)
-* **Criar Entrega:** o seletor **Cidade de origem** define o depósito da otimização; o valor é enviado no corpo de `POST /roteirizacoes/otimizar` e gravado em `roteirizacoes.cidade_origem`.
+* **Criar Roteirização:** o seletor **Cidade de origem** define o depósito da otimização; o valor é enviado no corpo de `POST /roteirizacoes/otimizar` e gravado em `roteirizacoes.cidade_origem`.
 * **Roteirizações:** a listagem inclui a coluna **Cidade de origem** para cada roteirização salva.
 
 ### ⚡ Otimização de Rota (`POST /roteirizacoes/otimizar`)
