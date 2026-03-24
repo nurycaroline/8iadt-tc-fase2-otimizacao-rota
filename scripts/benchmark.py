@@ -82,6 +82,158 @@ CSV_COLUMNS = [
     "n_routes_used",
     "max_route_dist_m",
     "objetivo_destaque",
+    "operator_profile",
+    "mutation_probability",
+    "two_opt_cadence",
+    "two_opt_n_individuals",
+    "hybrid_ox_prob",
+    "hybrid_cluster_prob",
+    "hybrid_bri_prob",
+    "two_opt_enabled",
+    "population_strategy",
+    "selection_method",
+    "crossover_method",
+    "mutation_method",
+]
+
+# ── Perfil População e Operadores ──────────────────────────────────────────────────────────────
+TPS_POPULATION_STRATEGIES = [
+    "nearest",
+    "random",
+    "hull",
+    "hybrid",
+]
+
+TPS_OPERATOR_PROFILES = [
+
+    # ================= HÍBRIDOS (seus atuais) =================
+
+    {
+        "name": "hibrido_conservador",
+        "selection_method": "hybrid",
+        "crossover_method": "hybrid",
+        "mutation_method": "hybrid",
+        "mutation_probability": 0.1,
+        "hybrid_ox_prob": 0.6,
+        "hybrid_cluster_prob": 0.2,
+        "hybrid_bri_prob": 0.2,
+        "hybrid_mutation_swap": 0.4,
+        "hybrid_mutation_inversion": 0.4,
+        "hybrid_mutation_relocation": 0.1,
+        "hybrid_mutation_delimiter": 0.1,
+    },
+    {
+        "name": "hibrido_equilibrado",
+        "selection_method": "hybrid",
+        "crossover_method": "hybrid",
+        "mutation_method": "hybrid",
+        "mutation_probability": 0.3,
+        "hybrid_ox_prob": 0.3,
+        "hybrid_cluster_prob": 0.2,
+        "hybrid_bri_prob": 0.5,
+        "hybrid_mutation_swap": 0.1,
+        "hybrid_mutation_inversion": 0.1,
+        "hybrid_mutation_relocation": 0.4,
+        "hybrid_mutation_delimiter": 0.4,
+    },
+    {
+        "name": "hibrido_agressivo",
+        "selection_method": "hybrid",
+        "crossover_method": "hybrid",
+        "mutation_method": "hybrid",
+        "mutation_probability": 0.5,
+        "hybrid_ox_prob": 0.1,
+        "hybrid_cluster_prob": 0.2,
+        "hybrid_bri_prob": 0.7,
+        "hybrid_mutation_swap": 0.05,
+        "hybrid_mutation_inversion": 0.05,
+        "hybrid_mutation_relocation": 0.45,
+        "hybrid_mutation_delimiter": 0.45,
+    },
+
+    # ================= MÉTODOS PUROS =================
+
+    # Seleção por torneio + OX + Swap
+    {
+        "name": "puro_tournament_ox_swap",
+        "selection_method": "tournament",
+        "crossover_method": "ox",
+        "mutation_method": "swap",
+        "mutation_probability": 0.3,
+    },
+
+    # Seleção roleta + Cluster + Relocation
+    {
+        "name": "puro_roulette_cluster_relocation",
+        "selection_method": "roulette",
+        "crossover_method": "cluster",
+        "mutation_method": "relocation",
+        "mutation_probability": 0.3,
+    },
+
+    # Rank + BRKGA + Inversion
+    {
+        "name": "puro_rank_bri_inversion",
+        "selection_method": "rank",
+        "crossover_method": "bri",
+        "mutation_method": "inversion",
+        "mutation_probability": 0.3,
+    },
+]
+
+NSGA_POPULATION_STRATEGIES = [
+    "random",
+    "kmeans_hull",
+    "kmeans_nn",
+    "hybrid",
+]
+
+NSGA_OPERATOR_PROFILES = [
+    # --- SEM 2-OPT (baseline genético puro) ---
+    {
+        "name": "sem_2opt_leve",
+        "mutation_probability": 0.1,
+        "two_opt_enabled": False,
+        "two_opt_cadence": None,
+        "two_opt_n_individuals": None,
+    },
+    {
+        "name": "sem_2opt_medio",
+        "mutation_probability": 0.3,
+        "two_opt_enabled": False,
+        "two_opt_cadence": None,
+        "two_opt_n_individuals": None,
+    },
+    {
+        "name": "sem_2opt_agressivo",
+        "mutation_probability": 0.5,
+        "two_opt_enabled": False,
+        "two_opt_cadence": None,
+        "two_opt_n_individuals": None,
+    },
+
+    # --- COM 2-OPT ---
+    {
+        "name": "2opt_leve",
+        "mutation_probability": 0.1,
+        "two_opt_enabled": True,
+        "two_opt_cadence": 5,
+        "two_opt_n_individuals": 5,
+    },
+    {
+        "name": "2opt_medio",
+        "mutation_probability": 0.3,
+        "two_opt_enabled": True,
+        "two_opt_cadence": 2,
+        "two_opt_n_individuals": 10,
+    },
+    {
+        "name": "2opt_pesado",
+        "mutation_probability": 0.5,
+        "two_opt_enabled": True,
+        "two_opt_cadence": 1,
+        "two_opt_n_individuals": 20,
+    },
 ]
 
 
@@ -89,7 +241,7 @@ CSV_COLUMNS = [
 
 def load_insumos(city: str) -> list[InsumoData]:
     csv_path = os.path.join(os.path.dirname(__file__), "..", "data", "insumos.csv")
-    with open(csv_path, newline="") as f:
+    with open(csv_path, newline="", encoding="utf-8") as f:
         rows = [r for r in csv.DictReader(f) if r.get("cidade", "").strip().lower() == city]
     return [
         InsumoData(
@@ -106,7 +258,7 @@ def load_insumos(city: str) -> list[InsumoData]:
 
 def load_vehicles(n: int) -> list[VeiculoData]:
     csv_path = os.path.join(os.path.dirname(__file__), "..", "data", "vehicles.csv")
-    with open(csv_path, newline="") as f:
+    with open(csv_path, newline="", encoding="utf-8") as f:
         all_v = [
             VeiculoData(
                 id=int(r["id"]),
@@ -121,8 +273,8 @@ def load_vehicles(n: int) -> list[VeiculoData]:
 
 
 def trim_to_fleet_capacity(
-    insumos: list[InsumoData],
-    veiculos: list[VeiculoData],
+        insumos: list[InsumoData],
+        veiculos: list[VeiculoData],
 ) -> list[InsumoData]:
     """Drop random insumos until totals are <= 95% of fleet capacity (weight AND volume)."""
     fleet_kg = sum(v.capacidade_kg for v in veiculos)
@@ -158,11 +310,11 @@ def trim_to_fleet_capacity(
 # ── Metric extraction ─────────────────────────────────────────────────────────
 
 def extract_metrics(
-    solucao: SolucaoResult,
-    insumo_map: dict[int, InsumoData],
-    veiculos: list[VeiculoData],
-    origin: tuple[float, float],
-    distance_matrix: DistanceMatrix,
+        solucao: SolucaoResult,
+        insumo_map: dict[int, InsumoData],
+        veiculos: list[VeiculoData],
+        origin: tuple[float, float],
+        distance_matrix: DistanceMatrix,
 ) -> dict:
     """Compute post-hoc metrics from a SolucaoResult (no DB needed)."""
     veiculo_map = {v.id: v for v in veiculos}
@@ -220,6 +372,8 @@ class RunSpec:
     population_size: int
     n_generations: int
     run_id: int
+    operator_profile: dict
+    population_strategy: str
     # Pre-computed and trimmed; embedded so the spec is self-contained and picklable
     insumos: list[InsumoData]
     veiculos: list[VeiculoData]
@@ -238,17 +392,40 @@ def execute_run(spec: RunSpec) -> list[dict]:
     dm = DistanceMatrix(all_coords, coordinate_type="gps")
 
     if spec.algorithm == "nsga2":
+        p = spec.operator_profile
         config = NSGA2Config(
             population_size=spec.population_size,
             n_generations=spec.n_generations,
+            population_strategy=spec.population_strategy,  # NOVO
+            mutation_probability=p["mutation_probability"],
+            two_opt_enabled=p["two_opt_enabled"],
+            two_opt_cadence=p["two_opt_cadence"] or 1,
+            two_opt_n_individuals=p["two_opt_n_individuals"] or 0,
         )
         t0 = time.perf_counter()
         solutions = run_nsga2_optimization(insumos, veiculos, origin, config)
         wall = time.perf_counter() - t0
     else:
+        p = spec.operator_profile
         config = TPSConfig(
             population_size=spec.population_size,
             n_generations=spec.n_generations,
+            population_strategy=spec.population_strategy,
+
+            selection_method=p.get("selection_method", "hybrid"),
+            crossover_method=p.get("crossover_method", "hybrid"),
+            mutation_method=p.get("mutation_method", "hybrid"),
+
+            mutation_probability=p.get("mutation_probability", 0.3),
+
+            hybrid_ox_prob=p.get("hybrid_ox_prob", 0.3),
+            hybrid_cluster_prob=p.get("hybrid_cluster_prob", 0.3),
+            hybrid_bri_prob=p.get("hybrid_bri_prob", 0.4),
+
+            hybrid_mutation_swap=p.get("hybrid_mutation_swap", 0.25),
+            hybrid_mutation_inversion=p.get("hybrid_mutation_inversion", 0.25),
+            hybrid_mutation_relocation=p.get("hybrid_mutation_relocation", 0.25),
+            hybrid_mutation_delimiter=p.get("hybrid_mutation_delimiter", 0.25),
         )
         t0 = time.perf_counter()
         solutions = run_tps_optimization(insumos, veiculos, origin, config)
@@ -257,6 +434,9 @@ def execute_run(spec: RunSpec) -> list[dict]:
     rows: list[dict] = []
     for sol in solutions:
         metrics = extract_metrics(sol, insumo_map, veiculos, origin, dm)
+
+        profile = spec.operator_profile
+
         rows.append({
             "algorithm": spec.algorithm,
             "city": spec.city,
@@ -269,6 +449,18 @@ def execute_run(spec: RunSpec) -> list[dict]:
             "fitness_distancia": sol.fitness_distancia,
             "fitness_prioridade": sol.fitness_prioridade,
             "objetivo_destaque": sol.objetivo_destaque,
+            "population_strategy": spec.population_strategy,
+            "operator_profile": profile["name"],
+            "mutation_probability": profile.get("mutation_probability"),
+            "two_opt_cadence": profile.get("two_opt_cadence"),
+            "two_opt_n_individuals": profile.get("two_opt_n_individuals"),
+            "hybrid_ox_prob": profile.get("hybrid_ox_prob"),
+            "hybrid_cluster_prob": profile.get("hybrid_cluster_prob"),
+            "hybrid_bri_prob": profile.get("hybrid_bri_prob"),
+            "two_opt_enabled": profile.get("two_opt_enabled"),
+            "selection_method": profile.get("selection_method"),
+            "crossover_method": profile.get("crossover_method"),
+            "mutation_method": profile.get("mutation_method"),
             **metrics,
         })
     return rows
@@ -354,7 +546,7 @@ class ScenarioData:
     """Pre-loaded, capacity-validated data for a (city, n_vehicles) pair."""
     city: str
     n_vehicles: int
-    insumos: list[InsumoData]   # already trimmed
+    insumos: list[InsumoData]  # already trimmed
     veiculos: list[VeiculoData]
     n_stops_original: int
     n_stops_trimmed: int
@@ -384,27 +576,51 @@ def preload_scenario_data() -> dict[tuple[str, int], ScenarioData]:
 
 def build_run_specs(n_runs: int, scenario_data: dict[tuple[str, int], ScenarioData]) -> list[RunSpec]:
     specs: list[RunSpec] = []
+
     for city, n_veh, (pop, gen) in product(CITIES, FLEET_SIZES, BUDGETS):
         sd = scenario_data[(city, n_veh)]
-        for algo in ("nsga2", "tps"):
-            for run_id in range(n_runs):
-                specs.append(RunSpec(
-                    algorithm=algo,
-                    city=city,
-                    n_vehicles=n_veh,
-                    population_size=pop,
-                    n_generations=gen,
-                    run_id=run_id,
-                    insumos=sd.insumos,
-                    veiculos=sd.veiculos,
-                ))
+
+        for run_id in range(n_runs):
+
+            # ================= TPS =================
+            for strat in TPS_POPULATION_STRATEGIES:
+                for profile in TPS_OPERATOR_PROFILES:
+                    specs.append(RunSpec(
+                        algorithm="tps",
+                        city=city,
+                        n_vehicles=n_veh,
+                        population_size=pop,
+                        n_generations=gen,
+                        run_id=run_id,
+                        operator_profile=profile,
+                        population_strategy=strat,  # NOVO
+                        insumos=sd.insumos,
+                        veiculos=sd.veiculos,
+                    ))
+
+            # ================= NSGA-II =================
+            for strat in NSGA_POPULATION_STRATEGIES:
+                for profile in NSGA_OPERATOR_PROFILES:
+                    specs.append(RunSpec(
+                        algorithm="nsga2",
+                        city=city,
+                        n_vehicles=n_veh,
+                        population_size=pop,
+                        n_generations=gen,
+                        run_id=run_id,
+                        operator_profile=profile,
+                        population_strategy=strat,  # NOVO
+                        insumos=sd.insumos,
+                        veiculos=sd.veiculos,
+                    ))
+
     return specs
 
 
 def print_scenario_list(
-    scenario_data: dict[tuple[str, int], ScenarioData],
-    n_runs: int,
-    total_specs: int,
+        scenario_data: dict[tuple[str, int], ScenarioData],
+        n_runs: int,
+        total_specs: int,
 ) -> None:
     """Print capacity-validated scenario data before execution."""
     # Pre-build stops labels so we can size the column correctly
@@ -480,7 +696,8 @@ def main() -> None:
                 remaining = list(specs)
                 in_flight: dict = {}
 
-                pauser.start(get_progress=lambda: f"{done + len(in_flight)} done or running, {len(remaining)} queued, {total} total")
+                pauser.start(
+                    get_progress=lambda: f"{done + len(in_flight)} done or running, {len(remaining)} queued, {total} total")
 
                 def _collect_one() -> None:
                     """Wait for one future to finish, record it, remove from in_flight."""
