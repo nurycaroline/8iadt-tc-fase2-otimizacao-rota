@@ -24,6 +24,7 @@ async def seed_insumos(db: AsyncSession) -> None:
                 volume_m3=float(row["volume_m3"]),
                 peso_gr=float(row["peso_gr"]),
                 cidade=(row.get("cidade") or "").strip().lower() or None,
+                endereco=(row.get("endereco") or "").strip() or None,
             )
             db.add(insumo)
     await db.commit()
