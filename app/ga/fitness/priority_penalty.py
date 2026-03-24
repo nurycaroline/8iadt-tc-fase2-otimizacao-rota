@@ -22,6 +22,20 @@ def weighted_inversion_penalty(priorities: list[int]) -> float:
     return penalty
 
 
+def delivery_delay_penalty(priorities: list[int]) -> float:
+    """
+    Penalize high-urgency items that appear late in the route order.
+
+    For each position ``pos`` with priority ``prio``, urgency is
+    ``max(priorities) - prio + 1``; accumulate ``urgency * pos``.
+    """
+    n = len(priorities)
+    if n <= 1:
+        return 0.0
+    m = max(priorities)
+    return sum((m - prio + 1) * pos for pos, prio in enumerate(priorities))
+
+
 # ---------------------------------------------------------------------------
 # Legacy helpers (kept for backward compatibility, unused by NSGA-II)
 # ---------------------------------------------------------------------------

@@ -3,6 +3,7 @@ from app.ga.utils import normalize_or_clamp
 from .distance import calculate_distance
 from .priority_penalty import (
     calculate_normalized_priority_fitness,
+    delivery_delay_penalty,
     get_positional_fitness_limits,
     weighted_inversion_penalty,
 )
@@ -29,6 +30,7 @@ def calculate_fitness(
 __all__ = [
     "calculate_distance",
     "weighted_inversion_penalty",
+    "delivery_delay_penalty",
     # Legacy (kept for backward compat, unused by NSGA-II)
     "calculate_fitness",
     "calculate_normalized_priority_fitness",

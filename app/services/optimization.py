@@ -160,7 +160,7 @@ def run_nsga2_optimization(
 
     # Evaluate initial population
     for ind in population:
-        evaluate(ind, origin, distance_matrix, veiculos)
+        evaluate(ind, origin, distance_matrix, veiculos, config)
 
     # --- NSGA-II generations --------------------------------------------------
     for gen in range(config.n_generations):

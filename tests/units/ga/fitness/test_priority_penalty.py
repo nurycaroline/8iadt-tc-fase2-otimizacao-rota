@@ -1,6 +1,6 @@
 import pytest
 
-from app.ga.fitness import weighted_inversion_penalty
+from app.ga.fitness import delivery_delay_penalty, weighted_inversion_penalty
 from app.ga.fitness.priority_penalty import _positional_fitness, get_positional_fitness_limits, \
     calculate_normalized_priority_fitness
 
@@ -35,6 +35,48 @@ def test_weighted_inversion_penalty_empty_or_single():
     """Listas vazias ou com um item não podem ter inversões."""
     assert weighted_inversion_penalty([]) == 0.0
     assert weighted_inversion_penalty([1]) == 0.0
+
+
+def test_weighted_inversion_penalty_ties_no_inversion():
+    """Prioridades iguais em sequência não geram inversões (não há par com i<j e prio[i]>prio[j])."""
+    assert weighted_inversion_penalty([2, 2, 2]) == 0.0
+
+
+# --- delivery_delay_penalty -------------------------------------------------
+
+
+def test_delivery_delay_penalty_empty_or_single():
+    assert delivery_delay_penalty([]) == 0.0
+    assert delivery_delay_penalty([5]) == 0.0
+
+
+def test_delivery_delay_penalty_two_stops():
+    """[a, b]: só posição 1 contribui: (max - b + 1) * 1."""
+    # max=4: pos0 -> 0; pos1 -> (4-1+1)*1 = 4
+    assert delivery_delay_penalty([4, 1]) == 4.0
+
+
+def test_delivery_delay_penalty_example_three_stops():
+    """
+    [3, 1, 2], max=3:
+    pos0 prio3: (3-3+1)*0 = 0
+    pos1 prio1: (3-1+1)*1 = 3
+    pos2 prio2: (3-2+1)*2 = 4
+    total = 7
+    """
+    assert delivery_delay_penalty([3, 1, 2]) == 7.0
+
+
+def test_delivery_delay_penalty_sorted_increasing():
+    """Ordem não-decrescente de prioridade: contribuições só por posição (urgência menor nas primeiras posições)."""
+    # [1, 2, 3], max=3: 0 + 2*1 + 1*2 = 4
+    assert delivery_delay_penalty([1, 2, 3]) == 4.0
+
+
+def test_delivery_delay_penalty_uniform_priorities():
+    """Todas as prioridades iguais: urgência 1 em cada posição -> sum(pos) = n(n-1)/2 para n>=2."""
+    assert delivery_delay_penalty([2, 2, 2]) == 3.0  # 0+1+2
+    assert delivery_delay_penalty([7, 7]) == 1.0
 
 
 # --- Testes das Funções Legadas (Legacy Helpers) ---

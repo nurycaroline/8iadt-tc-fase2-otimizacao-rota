@@ -5,7 +5,11 @@ from __future__ import annotations
 import logging
 
 from app.ga.distance_matrix import DistanceMatrix
-from app.ga.fitness import calculate_distance, weighted_inversion_penalty
+from app.ga.fitness import (
+    calculate_distance,
+    delivery_delay_penalty,
+    weighted_inversion_penalty,
+)
 from app.ga.individual import Gene, Separator
 from app.ga.model.veiculo_data import VeiculoData
 from app.ga.nsga2.config import NSGA2Config
@@ -24,9 +28,11 @@ def evaluate(
     origin: tuple[float, float],
     distance_matrix: DistanceMatrix,
     veiculos: list[VeiculoData] | None = None,
+    config: NSGA2Config | None = None,
 ) -> Individual:
     """Compute both raw objectives and capacity constraint violation from decoded routes."""
     routes = individual.decode_routes()
+    delay_weight = config.delay_weight if config is not None else 1.0
 
     total_dist = sum(
         calculate_distance(
@@ -36,11 +42,14 @@ def evaluate(
         if route
     )
 
-    total_penalty = sum(
-        weighted_inversion_penalty([s.priority for s in route])
-        for route in routes
-        if route
-    )
+    total_penalty = 0.0
+    for route in routes:
+        if not route:
+            continue
+        prios = [s.priority for s in route]
+        total_penalty += weighted_inversion_penalty(prios) + delay_weight * delivery_delay_penalty(
+            prios
+        )
 
     individual.objectives = (total_dist, total_penalty)
 
@@ -77,7 +86,7 @@ def nsga2_generation(
         child_chromosome = _order_crossover_stops(p1.chromosome, p2.chromosome)
         child_chromosome = _mutate_genes(child_chromosome, config.mutation_probability)
         child = Individual(chromosome=child_chromosome)
-        evaluate(child, origin, distance_matrix, veiculos)
+        evaluate(child, origin, distance_matrix, veiculos, config)
         offspring.append(child)
 
     # 2. Combine parent + offspring
@@ -106,7 +115,7 @@ def nsga2_generation(
         n_improve = min(config.two_opt_n_individuals, len(front_0))
         for i in range(n_improve):
             improved = two_opt_individual(front_0[i], origin, distance_matrix)
-            evaluate(improved, origin, distance_matrix, veiculos)
+            evaluate(improved, origin, distance_matrix, veiculos, config)
             if improved.dominates(front_0[i]) or improved.objectives <= front_0[i].objectives:
                 idx = next_population.index(front_0[i])
                 next_population[idx] = improved

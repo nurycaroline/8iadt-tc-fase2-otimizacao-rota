@@ -28,6 +28,10 @@ class NSGA2Config:
     two_opt_cadence: int = 1
     two_opt_n_individuals: int = 10
 
+    # --- Objective 2 (priority penalties) -------------------------------------
+    #: Weight for delivery-delay penalty (high-urgency items late on long routes).
+    delay_weight: float = 1.0
+
     # --- Results --------------------------------------------------------------
     #: Balance metric for the ``equilibrada`` archetype (see ``balance_metrics``; applied in NSGA-II result selection).
     balance_metric: BalanceMetric = "l2_normalized"

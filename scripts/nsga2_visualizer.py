@@ -423,7 +423,7 @@ clock = pygame.time.Clock()
 print("Generating initial population\u2026")
 population = generate_hybrid(stops, N_VEHICLES, distance_matrix, CONFIG.population_size)
 for ind in population:
-    evaluate(ind, origin, distance_matrix, veiculos)
+    evaluate(ind, origin, distance_matrix, veiculos, CONFIG)
 print("Done. Press P to start.")
 
 gen = 0
