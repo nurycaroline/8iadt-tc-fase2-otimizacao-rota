@@ -68,6 +68,9 @@ BAR_SPACING = 18
 BAR_BOTTOM_PAD = 6
 
 # ── GA parameters ────────────────────────────────────────────────────────────
+ORIGIN_CITY = "florianopolis"
+# ORIGIN_COORD = (-27.6002, -48.5430) # Florianópolis
+ORIGIN_COORD = None # None to use the first row of the CSV
 N_VEHICLES = 6
 BAR_AREA_H = BAR_SPACING * N_VEHICLES + BAR_BOTTOM_PAD
 MAP_HEIGHT = HEIGHT - BAR_AREA_H
@@ -84,11 +87,17 @@ CONFIG = NSGA2Config(
 # ── Load data ────────────────────────────────────────────────────────────────
 csv_path = os.path.join(os.path.dirname(__file__), "..", "data", "insumos.csv")
 with open(csv_path, newline="") as f:
-    rows = [r for r in csv.DictReader(f) if r.get("cidade", "").strip().lower() == "sao_paulo"]
+    rows = [r for r in csv.DictReader(f) if r.get("cidade", "").strip().lower() == ORIGIN_CITY]
 
+origin = ORIGIN_COORD
 all_locations = [(float(r["latitude"]), float(r["longitude"])) for r in rows]
-origin = all_locations[0]
-delivery_locations = all_locations[1:]
+if origin is not None:
+    all_locations.insert(0, origin)
+    delivery_locations = all_locations
+else:
+    origin = all_locations[0]
+    delivery_locations = all_locations[1:]
+
 priorities = [int(r["prioridade"]) for r in rows[1:]]
 
 stops = [
@@ -129,21 +138,31 @@ location_colors = [priority_to_color[p] for p in priorities]
 def normalize_coordinates(locations, width, height, x_offset, node_radius):
     if not locations:
         return []
-    lons = [loc[0] for loc in locations]
-    lats = [loc[1] for loc in locations]
+    # Tuples are (latitude, longitude) from CSV.
+    lats = [loc[0] for loc in locations]
+    lons = [loc[1] for loc in locations]
     min_lon, max_lon = min(lons), max(lons)
     min_lat, max_lat = min(lats), max(lats)
-    lon_range = max_lon - min_lon or 1
-    lat_range = max_lat - min_lat or 1
+    lon_span = max_lon - min_lon or 1
+    lat_span = max_lat - min_lat or 1
     avail_w = width - x_offset - 2 * node_radius
     avail_h = height - 2 * node_radius
-    scale = min(avail_w / lon_range, avail_h / lat_range)
+    # Uniform scale for both axes preserves the lon/lat degree ratio on screen.
+    # Longest span (max(lon_span, lat_span)) is not stretched to fill the
+    # viewport alone: min() caps scale so the bbox fits; extra space is padded.
+    scale = min(avail_w / lon_span, avail_h / lat_span)
+    used_w = lon_span * scale
+    used_h = lat_span * scale
+    pad_x = (avail_w - used_w) / 2
+    pad_y = (avail_h - used_h) / 2
+    base_x = x_offset + node_radius + pad_x
+    base_y = node_radius + pad_y
     return [
         (
-            int((lon - min_lon) * scale + x_offset + node_radius),
-            int((max_lat - lat) * scale + node_radius),
+            int((lon - min_lon) * scale + base_x),
+            int((max_lat - lat) * scale + base_y),
         )
-        for lon, lat in locations
+        for lat, lon in locations
     ]
 
 
