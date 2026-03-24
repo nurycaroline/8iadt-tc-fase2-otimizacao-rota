@@ -137,8 +137,8 @@ async def lifespan(app: FastAPI):
 
 # FIXME: melhorar título e descrição
 app = FastAPI(
-    title="API de Insumos - Otimização de Rota",
-    description="CRUD de insumos para distribuição de medicamentos em São Paulo",
+    title="Otimizador de Roteirização",
+    description="API para otimização de roteirização de entregas",
     lifespan=lifespan,
 )
 
