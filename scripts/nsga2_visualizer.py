@@ -68,7 +68,7 @@ BAR_SPACING = 18
 BAR_BOTTOM_PAD = 6
 
 # ── GA parameters ────────────────────────────────────────────────────────────
-ORIGIN_CITY = None
+ORIGIN_CITY = "sao_paulo"
 # ORIGIN_COORD = (-27.6002, -48.5430) # Florianópolis
 ORIGIN_COORD = None # None to use the first row of the CSV
 N_VEHICLES = 6
