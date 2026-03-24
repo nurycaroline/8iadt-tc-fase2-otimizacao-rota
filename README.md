@@ -4,6 +4,8 @@
 
 Este projeto implementa uma solução avançada de **Otimização de Rotas Multi-veículo (VRP)** utilizando Algoritmos Genéticos de ponta para a distribuição de medicamentos e insumos hospitalares. O sistema resolve o desafio do **mTSP (Multiple Traveling Salesmen Problem)** integrando o motor **NSGA-II** e o otimizador **TPS**.
 
+Relatório técnico: https://docs.google.com/document/d/10xGsopD-duku54v-r-atPv30Px79sDMGQCylZRqrluc
+
 ---
 ## 👥 Nosso Grupo - Grupo 12
 
