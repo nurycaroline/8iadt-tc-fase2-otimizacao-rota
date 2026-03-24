@@ -50,6 +50,8 @@ def _init_chat_session_state() -> None:
                 ),
             }
         ]
+    if "show_suggestion_menu" not in st.session_state:
+        st.session_state.show_suggestion_menu = False
 
 
 SUGESTOES = [
@@ -63,9 +65,17 @@ SUGESTOES = [
 st.header("Chat")
 _init_chat_session_state()
 
+# Mostrar lista de sugestões: tela inicial OU após clicar em "Menu Principal"
+_show_suggestions = (
+    len(st.session_state.messages) == 1 and "_pending_suggestion" not in st.session_state
+) or st.session_state.get("show_suggestion_menu", False)
+
 for i, msg in enumerate(st.session_state.messages):
     with st.chat_message(msg["role"]):
-        st.markdown(msg["content"])
+        st.markdown(
+            msg["content"],
+            unsafe_allow_html=msg["role"] == "assistant",
+        )
     # PyDeck não renderiza de forma confiável *dentro* de st.chat_message (iframe).
     if msg["role"] == "assistant":
         mp = msg.get("map_payload")
@@ -76,9 +86,18 @@ for i, msg in enumerate(st.session_state.messages):
             except Exception as e:
                 st.warning(f"Não foi possível exibir o mapa: {e}")
 
-# Sugestões rápidas — exibidas apenas na conversa inicial
-_is_fresh = len(st.session_state.messages) == 1 and "_pending_suggestion" not in st.session_state
-if _is_fresh:
+# Abaixo da última troca (sem precisar subir o scroll): voltar às sugestões rápidas
+if len(st.session_state.messages) > 1 and not _show_suggestions:
+    st.markdown(
+        '<div style="height:1.25rem;" aria-hidden="true"></div>',
+        unsafe_allow_html=True,
+    )
+    if st.button("Voltar ao menu principal", key="chat_menu_principal"):
+        st.session_state.show_suggestion_menu = True
+        st.rerun()
+
+# Sugestões rápidas
+if _show_suggestions:
     st.markdown(
         """
         <style>
@@ -102,6 +121,7 @@ if _is_fresh:
         for icon, label in SUGESTOES:
             if st.button(f"{icon} {label}", key=f"sug_{label}"):
                 st.session_state["_pending_suggestion"] = label
+                st.session_state.show_suggestion_menu = False
                 st.rerun()
         st.markdown("</div>", unsafe_allow_html=True)
 
@@ -111,6 +131,8 @@ _typed = st.chat_input("Digite sua mensagem...")
 prompt = _suggestion or _typed
 
 if prompt:
+    if _typed:
+        st.session_state.show_suggestion_menu = False
     history_for_api = [
         {"role": m["role"], "content": m["content"]}
         for m in st.session_state.messages
@@ -130,7 +152,7 @@ if prompt:
             response, map_payload = str(e), None
 
     with st.chat_message("assistant"):
-        st.markdown(response)
+        st.markdown(response, unsafe_allow_html=True)
 
     if isinstance(map_payload, dict) and map_payload.get("layers"):
         try:
@@ -146,3 +168,5 @@ if prompt:
     st.session_state.messages.append(
         {"role": "assistant", "content": response, "map_payload": mp_save}
     )
+    # Próximo frame redesenha histórico + Menu Principal abaixo da última resposta.
+    st.rerun()

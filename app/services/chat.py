@@ -1,5 +1,6 @@
 """Serviço de chat — toda a lógica de negócio extraída de app/api/routes/chat.py."""
 
+import html
 import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass
@@ -716,8 +717,8 @@ def _parse_entrega_id(lowered: str) -> int | None:
 # ---------------------------------------------------------------------------
 
 
-def _paradas_ordenadas(rt: dict) -> list[dict]:
-    paradas = list(rt.get("paradas") or [])
+def _paradas_list_ordenadas(paradas: list[dict] | None) -> list[dict]:
+    pl = list(paradas or [])
 
     def _k(p: dict) -> int:
         o = p.get("ordem") if p.get("ordem") is not None else p.get("sequencia")
@@ -726,23 +727,84 @@ def _paradas_ordenadas(rt: dict) -> list[dict]:
         except (TypeError, ValueError):
             return 0
 
-    paradas.sort(key=_k)
-    return paradas
+    pl.sort(key=_k)
+    return pl
+
+
+def _paradas_ordenadas(rt: dict) -> list[dict]:
+    return _paradas_list_ordenadas(rt.get("paradas"))
+
+
+def _fmt_coord_parada(val: Any) -> str:
+    if val is None:
+        return "—"
+    try:
+        return f"{float(val):.5f}"
+    except (TypeError, ValueError):
+        return "—"
+
+
+def _html_card_parada_itinerario(p: dict, ordem: int) -> str:
+    """
+    Cartão em flex (pai): número em destaque, cidade, medicamento, coordenadas numa linha.
+    """
+    cid = (p.get("cidade") or "").strip() or "—"
+    dest = (p.get("remedio") or "").strip() or "—"
+    lat = _fmt_coord_parada(p.get("latitude"))
+    lon = _fmt_coord_parada(p.get("longitude"))
+    if lat == "—" or lon == "—":
+        coord = "[—]"
+    else:
+        coord = f"[{lat}, {lon}]"
+    return (
+        '<div class="roteiro-parada-card" style="'
+        "border:1px solid rgba(128,128,128,0.45);border-radius:8px;padding:0.5rem 0.65rem;"
+        "min-width:8.5rem;max-width:14rem;display:flex;flex-direction:column;gap:0.2rem;"
+        "line-height:1.35;font-size:0.9rem;"
+        '">'
+        f'<div style="font-weight:700;color:#ff9800;font-size:1.05em;line-height:1.15;">{ordem}</div>'
+        f"<div>{html.escape(cid)}</div>"
+        f"<div>{html.escape(dest)}</div>"
+        f'<div style="white-space:nowrap;font-variant-numeric:tabular-nums;">{html.escape(coord)}</div>'
+        "</div>"
+    )
 
 
 def _markdown_tabela_paradas_itinerario(paradas: list[dict]) -> str:
+    """HTML em cartões — melhor para manual do motorista e rotas por período no chat."""
     if not paradas:
         return "*Sem paradas neste roteiro.*\n"
-    linhas: list[str] = []
-    for p in paradas:
-        o = p.get("ordem") if p.get("ordem") is not None else p.get("sequencia")
-        o_str = str(o) if o is not None else "—"
-        cid = (p.get("cidade") or "").strip() or "—"
-        dest = (p.get("remedio") or "").strip() or "—"
-        linhas.append(f"| {o_str} | {cid} | {dest} |")
+    ordenadas = _paradas_list_ordenadas(paradas)
+    cards = "".join(
+        _html_card_parada_itinerario(p, idx) for idx, p in enumerate(ordenadas, start=1)
+    )
     return (
-        "| Ordem | Cidade | Destino (medicamento) |\n"
-        "|-------|--------|----------------------|\n"
+        '<div class="roteiro-paradas-grid" style="display:flex;flex-wrap:wrap;gap:0.5rem;align-items:stretch;margin-bottom:0.75rem;">'
+        + cards
+        + "</div>"
+    )
+
+
+def _markdown_paradas_tabela_detalhada(paradas: list[dict]) -> str:
+    """Tabela Markdown (ordem, cidade, medicamento, prioridade, coords) — itinerário em relatórios."""
+    ordenadas = _paradas_list_ordenadas(paradas)
+    if not ordenadas:
+        return "*Sem paradas neste roteiro.*\n"
+    linhas: list[str] = []
+    for p in ordenadas:
+        ordem = p.get("ordem", "—")
+        cidade = (p.get("cidade") or "").strip() or "—"
+        remedio = p.get("remedio") or "—"
+        prio_num = p.get("prioridade")
+        prio = _PRIORIDADE_LABEL.get(prio_num, str(prio_num) if prio_num else "—")
+        lat = _fmt_coord_parada(p.get("latitude"))
+        lon = _fmt_coord_parada(p.get("longitude"))
+        lat_c = lat if lat != "—" else "—"
+        lon_c = lon if lon != "—" else "—"
+        linhas.append(f"| {ordem} | {cidade} | {remedio} | {prio} | {lat_c} | {lon_c} |")
+    return (
+        "| Ordem | Cidade | Medicamento | Prioridade | Latitude | Longitude |\n"
+        "|-------|--------|-------------|------------|----------|-----------|\n"
         + "\n".join(linhas)
         + "\n"
     )
@@ -763,9 +825,7 @@ def _markdown_itinerarios_por_veiculo(rotas_enriquecidas: list[dict], vid: int) 
 
 
 def _markdown_itinerarios_rotas_enriquecidas(rotas_enriquecidas: list[dict]) -> str:
-    """
-    Todos os veículos com subtítulo #### por veículo (ex.: relatório).
-    """
+    """Todos os veículos com subtítulo por veículo (relatório: tabela Markdown por roteiro)."""
     if not rotas_enriquecidas:
         return ""
     by_vid: dict[int, list[tuple[int, str, dict]]] = defaultdict(list)
@@ -776,14 +836,16 @@ def _markdown_itinerarios_rotas_enriquecidas(rotas_enriquecidas: list[dict]) -> 
             by_vid[rt["veiculo_id"]].append((riz_id, data_fmt, rt))
 
     blocos: list[str] = []
-    for vid in sorted(by_vid.keys()):
+    for i, vid in enumerate(sorted(by_vid.keys())):
         segs = sorted(by_vid[vid], key=lambda x: (x[1], x[0]))
         placa = segs[0][2].get("placa") or "?"
-        blocos.append(f"#### Veículo {placa} (ID {vid})\n")
+        # Depois de </div>, sem \n\n o parser não trata a próxima linha como Markdown.
+        prefix = "\n\n---\n\n" if i > 0 else ""
+        blocos.append(f"{prefix}### Veículo {placa} (ID {vid})\n\n")
         for riz_id, data_fmt, rt in segs:
-            blocos.append(f"**Entrega #{riz_id}** · {data_fmt}\n")
-            blocos.append(_markdown_tabela_paradas_itinerario(_paradas_ordenadas(rt)))
-    return "\n".join(blocos).rstrip()
+            blocos.append(f"**Entrega #{riz_id}** · {data_fmt}\n\n")
+            blocos.append(_markdown_paradas_tabela_detalhada(rt.get("paradas") or []))
+    return "".join(blocos).rstrip()
 
 
 def _humanize_objetivo_sol(objetivos: set[str | None]) -> str:
@@ -863,7 +925,7 @@ def _build_exibicao_simplificada_rotas_periodo(rotas_enriquecidas: list[dict]) -
             }
         )
 
-    texto = "\n\n".join(blocos_txt)
+    texto = "\n\n---\n\n".join(blocos_txt)
     return {"texto_formatado": texto, "blocos": blocos_data}
 
 
@@ -956,14 +1018,15 @@ def _build_exibicao_simplificada_instrucoes_motorista(ctx: dict) -> dict | None:
     titulo = f"### Manual do Motorista — {periodo_label}" if periodo_label else "### Manual do Motorista"
     blocos: list[str] = [titulo]
 
-    for vb in vehicle_blocks:
+    for i, vb in enumerate(vehicle_blocks):
         placa = vb.get("placa") or "—"
         vid = vb.get("veiculo_id") or "—"
         dist_m = vb.get("distancia_total_m")
         dist_km = f"{_distancia_km_from_m(dist_m)} km" if dist_m else "—"
         vel = vb.get("velocidade_media_kmh")
 
-        header = f"\n#### Veículo {vid} — Placa {placa}\n"
+        sep = "\n\n---\n\n" if i > 0 else "\n"
+        header = f"{sep}#### Veículo {vid} — Placa {placa}\n"
         info_rows = [
             f"| **Distância total** | {dist_km} |",
         ]
@@ -978,29 +1041,18 @@ def _build_exibicao_simplificada_instrucoes_motorista(ctx: dict) -> dict | None:
 
         paradas = vb.get("paradas") or []
         if not paradas:
-            blocos.append(header + info_table + "\n\nNenhuma parada neste roteiro.")
+            sem_paradas = (
+                '<p style="color:#f59e0b;margin:0.35rem 0 0 0;font-weight:500;">'
+                "Nenhuma parada neste roteiro."
+                "</p>"
+            )
+            blocos.append(header + sem_paradas)
             continue
 
-        parada_rows: list[str] = []
-        for p in paradas:
-            ordem = p.get("ordem", "—")
-            cidade = (p.get("cidade") or "").strip() or "—"
-            remedio = p.get("remedio") or "—"
-            prio_num = p.get("prioridade")
-            prio = _PRIORIDADE_LABEL.get(prio_num, str(prio_num) if prio_num else "—")
-            lat = p.get("latitude") or "—"
-            lon = p.get("longitude") or "—"
-            parada_rows.append(
-                f"| {ordem} | {cidade} | {remedio} | {prio} | {lat} | {lon} |"
-            )
-
-        parada_table = (
-            "| Ordem | Cidade | Medicamento | Prioridade | Latitude | Longitude |\n"
-            "|-------|--------|-------------|------------|----------|-----------|\n"
-            + "\n".join(parada_rows)
+        paradas_md = _markdown_tabela_paradas_itinerario(paradas)
+        blocos.append(
+            header + info_table + "\n\n#### Paradas (ordem de visita)\n\n" + paradas_md
         )
-
-        blocos.append(header + info_table + "\n\n" + parada_table)
 
     texto = "\n".join(blocos)
     return {"texto_formatado": texto}
