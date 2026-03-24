@@ -48,6 +48,19 @@ async def _migrate_roteirizacoes_error_message(conn) -> None:
         )
 
 
+async def _migrate_roteirizacoes_cidade_origem(conn) -> None:
+    """Adiciona coluna cidade_origem à tabela roteirizacoes se não existir."""
+    if conn.dialect.name != "sqlite":
+        return
+
+    result = await conn.execute(text("PRAGMA table_info(roteirizacoes)"))
+    columns = {row[1] for row in result.fetchall()}
+    if "cidade_origem" not in columns:
+        await conn.execute(
+            text("ALTER TABLE roteirizacoes ADD COLUMN cidade_origem VARCHAR")
+        )
+
+
 async def _migrate_roteiros_distance_column(conn) -> None:
     """Garante compatibilidade entre coluna legada em km e coluna atual em metros."""
     if conn.dialect.name != "sqlite":
@@ -114,6 +127,7 @@ async def lifespan(app: FastAPI):
         await _migrate_insumos_city_column(conn)
         await _migrate_insumos_endereco_column(conn)
         await _migrate_roteirizacoes_error_message(conn)
+        await _migrate_roteirizacoes_cidade_origem(conn)
         await _migrate_solucoes_algoritmo_column(conn)
     async with async_session() as db:
         await seed_insumos(db)

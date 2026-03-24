@@ -229,11 +229,13 @@ Documentação interativa disponível em [http://localhost:8000/docs](http://loc
 | `PUT`    | `/veiculos/{id}`   | Atualizar informações técnicas do veículo  |
 | `DELETE` | `/veiculos/{id}`   | Remover um veículo da frota                |
 
-### ⚡ Otimização (Motor GA/NSGA-II)
-| Método   | Endpoint             | Descrição                                               |
-|----------|----------------------|---------------------------------------------------------|
-| `POST`   | `/otimizar/`         | Disparar o processamento das rotas (NSGA-II + mTSP)      |
-| `DELETE` | `/otimizar/{id}`     | Excluir uma roteirização específica do histórico        |
+### ⚡ Roteirizações (Motor GA/NSGA-II)
+| Método   | Endpoint                      | Descrição |
+|----------|-------------------------------|-----------|
+| `GET`    | `/roteirizacoes/`             | Listar roteirizações |
+| `GET`    | `/roteirizacoes/{id}`         | Detalhe de uma roteirização (soluções e roteiros) |
+| `POST`   | `/roteirizacoes/otimizar`     | Disparar otimização (NSGA-II + TPS); corpo JSON com `veiculo_ids`, `insumo_ids`, `data_programada`, `cidade_origem`, opcional `forcar_substituicao` |
+| `DELETE` | `/roteirizacoes/{id}`         | Excluir uma roteirização e cascata (soluções, roteiros, paradas) |
 
 ### 💬 Assistente (Chat LLM)
 | Método   | Endpoint          | Descrição                                                |
@@ -250,10 +252,14 @@ Antes de qualquer otimização, o sistema exige a alimentação da base de dados
 * **Insumos:** Representam os pontos de demanda. Cada registro carrega coordenadas geográficas, nível de prioridade (urgência) e métricas físicas (peso e volume) essenciais para o cálculo de capacidade.
 * **Veículos:** Define a frota disponível. O sistema utiliza as capacidades de carga (kg) e volumétrica (m³) cadastradas aqui como restrições "hard" durante a fase de divisão de rotas no algoritmo genético.
 
-### ⚡ Otimização de Rota (`/otimizar`)
+### 🖥️ Roteirização na interface (Streamlit)
+* **Criar Entrega:** o seletor **Cidade de origem** define o depósito da otimização; o valor é enviado no corpo de `POST /roteirizacoes/otimizar` e gravado em `roteirizacoes.cidade_origem`.
+* **Roteirizações:** a listagem inclui a coluna **Cidade de origem** para cada roteirização salva.
+
+### ⚡ Otimização de Rota (`POST /roteirizacoes/otimizar`)
 Este é o endpoint principal de execução do sistema. Ele realiza um processo robusto em três etapas:
 
-1.  **Validação de Agendamento:** O sistema verifica se já existe uma roteirização registrada para a `data_programada`. Para evitar conflitos operacionais, o motor exige o parâmetro `forcar_substituicao=true` para sobrescrever registros.
+1.  **Validação de Agendamento:** O sistema verifica se já existe uma roteirização para o par **`data_programada` + `cidade_origem`** (por exemplo, São Paulo e Curitiba no mesmo dia geram duas roteirizações distintas). Se já existir uma para essa combinação, a API responde **409** até que se envie `forcar_substituicao=true` para substituir apenas aquele registro.
 2.  **Execução Híbrida (Dual Engine):**
     * **NSGA-II:** Busca o equilíbrio ideal entre a distância total e a penalidade de prioridade (atendimento aos prazos), gerando a Fronteira de Pareto.
     * **mTSP com Restrições (Bin Packing):** Otimiza a jornada de cada veículo. O algoritmo distribui os insumos respeitando rigorosamente os limites de **peso (kg)** e **volume (m³)** da frota selecionada.
@@ -300,14 +306,17 @@ Define as capacidades e custos operacionais da frota disponível.
 | `custo_por_km` | Float | Custo operacional por quilômetro percorrido |
 
 #### 🧬 Roteirização (`roteirizacoes`)
-Entidade mestre que agrupa uma tentativa de otimização para uma data específica.
+Entidade mestre que agrupa uma tentativa de otimização para uma **data** e uma **cidade de origem** (depósito). A unicidade operacional é **uma roteirização por par (data, cidade de origem)**; coordenadas de origem (`origem_lat` / `origem_lon`) derivam da cidade escolhida na API.
 
 | Campo | Tipo | Descrição |
 | :--- | :--- | :--- |
 | `status` | String | Estado do processo (`pendente`, `executando`, `concluida`, `falha`) |
 | `config_algoritmo` | JSON | Snapshot das configurações de cada algoritmo (população, gerações, etc.) |
 | `data_programada` | Date | Data prevista para a realização das entregas |
+| `cidade_origem` | String ou null | Identificador da cidade de origem (`sao_paulo`, `florianopolis`, `blumenau`, `curitiba`); registros antigos podem estar nulos |
+| `origem_lat` / `origem_lon` | Float | Coordenadas do depósito usadas na otimização |
 | `veiculo_ids` | JSON | Lista de IDs dos veículos alocados nesta rodada |
+| `insumo_ids` | JSON | Lista de IDs dos insumos incluídos |
 | `error_message` | String | Mensagem de erro em caso de falha na execução |
 
 #### 🏆 Solução (`solucoes`)

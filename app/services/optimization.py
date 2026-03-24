@@ -335,6 +335,7 @@ async def create_optimization_job(
     veiculo_data: list[VeiculoData],
     insumo_ids: list[int],
     data_programada: date,
+    cidade_origem: str,
     origin: tuple[float, float],
     nsga2_config: NSGA2Config | None = None,
     tsp_config: TPSConfig | None = None,
@@ -355,6 +356,7 @@ async def create_optimization_job(
         veiculo_ids=[v.id for v in veiculo_data],
         insumo_ids=insumo_ids,
         data_programada=data_programada,
+        cidade_origem=cidade_origem,
     )
     db.add(roteirizacao)
     await db.commit()

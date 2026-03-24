@@ -253,8 +253,9 @@ if msg := st.session_state.pop("_opt_success_msg", None):
 
 if st.session_state.get("_confirm_substituicao"):
     pending = st.session_state["_pending_payload"]
+    cidade_label = pending["cidade_origem"].replace("_", " ")
     st.warning(
-        f"⚠️ Já existe uma roteirização programada para **{pending['data_programada']}**. "
+        f"⚠️ Já existe uma roteirização para **{cidade_label}** em **{pending['data_programada']}**. "
         "Deseja substituí-la?"
     )
     col_sim, col_nao = st.columns(2)

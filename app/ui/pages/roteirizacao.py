@@ -10,6 +10,12 @@ BACKEND_URL = os.environ.get("BACKEND_URL", "http://localhost:8000")
 st.session_state["_active_page"] = "roteirizacao"
 
 
+def _format_cidade_origem(cidade: str | None) -> str:
+    if not cidade:
+        return "—"
+    return cidade.replace("_", " ").title()
+
+
 def get_roteirizacoes() -> list[dict]:
     resp = requests.get(f"{BACKEND_URL}/roteirizacoes/", timeout=10)
     resp.raise_for_status()
@@ -72,27 +78,29 @@ else:
     insumo_map = {i["id"]: i for i in all_insumos}
     veiculo_map = {v["id"]: v for v in all_veiculos}
 
-    header_cols = st.columns([1, 2, 2, 2, 2, 2, 3])
+    header_cols = st.columns([1, 2, 2, 2, 2, 2, 2, 3])
     header_cols[0].markdown("**ID**")
     header_cols[1].markdown("**Status**")
     header_cols[2].markdown("**Data Programada**")
-    header_cols[3].markdown("**Qtd. Veículos**")
-    header_cols[4].markdown("**Qtd. Insumos**")
-    header_cols[5].markdown("**Criado em**")
-    header_cols[6].markdown("**Ações**")
+    header_cols[3].markdown("**Cidade de origem**")
+    header_cols[4].markdown("**Qtd. Veículos**")
+    header_cols[5].markdown("**Qtd. Insumos**")
+    header_cols[6].markdown("**Criado em**")
+    header_cols[7].markdown("**Ações**")
 
     st.divider()
 
     for riz in roteirizacoes:
-        cols = st.columns([1, 2, 2, 2, 2, 2, 3])
+        cols = st.columns([1, 2, 2, 2, 2, 2, 2, 3])
         cols[0].write(riz["id"])
         cols[1].write(riz.get("status", "—"))
         cols[2].write(riz.get("data_programada") or "—")
-        cols[3].write(len(riz["veiculo_ids"]))
-        cols[4].write(len(riz["insumo_ids"]))
-        cols[5].write(riz["created_at"][:10] if riz.get("created_at") else "—")
+        cols[3].write(_format_cidade_origem(riz.get("cidade_origem")))
+        cols[4].write(len(riz["veiculo_ids"]))
+        cols[5].write(len(riz["insumo_ids"]))
+        cols[6].write(riz["created_at"][:10] if riz.get("created_at") else "—")
 
-        btn_col = cols[6]
+        btn_col = cols[7]
         c1, c2, c3, c4 = btn_col.columns(4)
 
         if c1.button("🚚", key=f"veiculos_{riz['id']}"):

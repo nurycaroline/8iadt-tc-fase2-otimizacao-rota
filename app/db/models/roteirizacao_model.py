@@ -29,6 +29,7 @@ class Roteirizacao(Base):
     insumo_ids: Mapped[list[int]] = mapped_column(JSON, nullable=False)
     error_message: Mapped[str | None] = mapped_column(String, nullable=True)
     data_programada: Mapped[date | None] = mapped_column(Date, nullable=True)
+    cidade_origem: Mapped[str | None] = mapped_column(String, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
 
     solucoes: Mapped[list["Solucao"]] = relationship(

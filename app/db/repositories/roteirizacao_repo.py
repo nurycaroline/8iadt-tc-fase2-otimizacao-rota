@@ -7,9 +7,14 @@ from sqlalchemy.orm import selectinload
 from app.db.models import Roteirizacao, Roteiro, Solucao
 
 
-async def get_roteirizacao_por_data(db: AsyncSession, data_programada: date) -> Roteirizacao | None:
+async def get_roteirizacao_por_data_e_cidade(
+    db: AsyncSession, data_programada: date, cidade_origem: str
+) -> Roteirizacao | None:
     result = await db.execute(
-        select(Roteirizacao).where(Roteirizacao.data_programada == data_programada)
+        select(Roteirizacao).where(
+            Roteirizacao.data_programada == data_programada,
+            Roteirizacao.cidade_origem == cidade_origem,
+        )
     )
     return result.scalars().first()
 

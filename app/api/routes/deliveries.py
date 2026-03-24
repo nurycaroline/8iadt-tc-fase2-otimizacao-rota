@@ -54,13 +54,15 @@ async def get_roteirizacao(roteirizacao_id: int, db: AsyncSession = Depends(get_
     status_code=status.HTTP_202_ACCEPTED,
 )
 async def otimizar_roteirizacao(body: RoteirizacaoCreate, db: AsyncSession = Depends(get_db)):
-    existente = await roteirizacao_repo.get_roteirizacao_por_data(db, body.data_programada)
+    existente = await roteirizacao_repo.get_roteirizacao_por_data_e_cidade(
+        db, body.data_programada, body.cidade_origem
+    )
     if existente is not None:
         if not body.forcar_substituicao:
             raise HTTPException(
                 status_code=409,
-                detail=f"Já existe uma roteirização (#{existente.id}) programada para {body.data_programada}. "
-                "Envie forcar_substituicao=true para substituí-la.",
+                detail=f"Já existe uma roteirização (#{existente.id}) para {body.cidade_origem} em "
+                f"{body.data_programada}. Envie forcar_substituicao=true para substituí-la.",
             )
         await roteirizacao_repo.delete_roteirizacao(db, existente.id)
 
@@ -104,6 +106,7 @@ async def otimizar_roteirizacao(body: RoteirizacaoCreate, db: AsyncSession = Dep
         veiculo_data=veiculo_data,
         insumo_ids=body.insumo_ids,
         data_programada=body.data_programada,
+        cidade_origem=body.cidade_origem,
         origin=origin,
         nsga2_config=NSGA2Config(),
         tsp_config=TPSConfig(),

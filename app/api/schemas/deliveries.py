@@ -54,6 +54,7 @@ class RoteirizacaoSummaryResponse(BaseModel):
     insumo_ids: list[int]
     error_message: str | None = None
     data_programada: date | None
+    cidade_origem: str | None = None
     created_at: datetime
 
     model_config = {"from_attributes": True}
@@ -69,6 +70,7 @@ class RoteirizacaoResponse(BaseModel):
     insumo_ids: list[int]
     error_message: str | None = None
     data_programada: date | None
+    cidade_origem: str | None = None
     created_at: datetime
     solucoes: list[SolucaoResponse] = []
 
