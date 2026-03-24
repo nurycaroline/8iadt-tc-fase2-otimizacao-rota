@@ -2,6 +2,7 @@
 
 import html
 import re
+import unicodedata
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from typing import Any
@@ -26,6 +27,11 @@ from app.llm import LLMService
 _TZ_BR = ZoneInfo("America/Sao_Paulo")
 
 _PRIORIDADE_LABEL = {1: "Alta", 2: "Média", 3: "Baixa"}
+
+
+def _nfc_lower(s: str) -> str:
+    """NFC + lower — evita falha de substrings em PT-BR (ex.: relatório NFD vs NFC)."""
+    return unicodedata.normalize("NFC", (s or "").strip()).lower()
 
 _RELATORIO_TIPO_RESPOSTAS = frozenset({
     "relatorio_diario",
@@ -202,7 +208,7 @@ def _heuristic_relatorio_args(user_input: str) -> dict | None:
     """
     Pedidos explícitos de relatório/listagem → consulta ao banco (não confundir com gerar rotas na UI).
     """
-    lowered = user_input.lower()
+    lowered = _nfc_lower(user_input)
     if "relatório" not in lowered and "relatorio" not in lowered:
         return None
     periodo = _infer_periodo_para_relatorio(lowered)
@@ -230,7 +236,7 @@ def _heuristic_relatorio_args(user_input: str) -> dict | None:
 
 def _heuristic_instrucoes_motorista_args(user_input: str) -> dict | None:
     """Detecta pedidos de manual/ordens de parada do motorista."""
-    lowered = user_input.lower()
+    lowered = _nfc_lower(user_input)
 
     if "minhas paradas" in lowered:
         args: dict[str, Any] = {
@@ -295,7 +301,7 @@ def _heuristic_logistica_args(user_input: str) -> dict | None:
     """
     Evita que o modelo responda em texto sem chamar a tool em perguntas claras de rota.
     """
-    lowered = user_input.lower()
+    lowered = _nfc_lower(user_input)
     if "relatório" in lowered or "relatorio" in lowered:
         return None
 
@@ -744,18 +750,39 @@ def _fmt_coord_parada(val: Any) -> str:
         return "—"
 
 
-def _html_card_parada_itinerario(p: dict, ordem: int) -> str:
-    """
-    Cartão em flex (pai): número em destaque, cidade, medicamento, coordenadas numa linha.
-    """
-    cid = (p.get("cidade") or "").strip() or "—"
-    dest = (p.get("remedio") or "").strip() or "—"
+def _insumo_endereco_ou_coords(ins: Insumo | None) -> str | None:
+    """Texto para o usuário: endereço cadastrado ou coordenadas."""
+    if ins is None:
+        return None
+    e = (ins.endereco or "").strip()
+    if e:
+        return e
+    return f"{ins.latitude:.5f}, {ins.longitude:.5f}"
+
+
+def _display_local_parada(p: dict) -> str:
+    """Endereço da parada se existir no payload; senão [lat, lon] formatado."""
+    end = (p.get("endereco") or "").strip()
+    if end:
+        return end
     lat = _fmt_coord_parada(p.get("latitude"))
     lon = _fmt_coord_parada(p.get("longitude"))
     if lat == "—" or lon == "—":
-        coord = "[—]"
-    else:
-        coord = f"[{lat}, {lon}]"
+        return "—"
+    return f"[{lat}, {lon}]"
+
+
+def _md_table_cell_local(s: str) -> str:
+    return (s or "—").replace("|", "·").replace("\n", " ")
+
+
+def _html_card_parada_itinerario(p: dict, ordem: int) -> str:
+    """
+    Cartão em flex (pai): número em destaque, cidade, medicamento, endereço (ou coordenadas).
+    """
+    cid = (p.get("cidade") or "").strip() or "—"
+    dest = (p.get("remedio") or "").strip() or "—"
+    local = _display_local_parada(p)
     return (
         '<div class="roteiro-parada-card" style="'
         "border:1px solid rgba(128,128,128,0.45);border-radius:8px;padding:0.5rem 0.65rem;"
@@ -765,7 +792,8 @@ def _html_card_parada_itinerario(p: dict, ordem: int) -> str:
         f'<div style="font-weight:700;color:#ff9800;font-size:1.05em;line-height:1.15;">{ordem}</div>'
         f"<div>{html.escape(cid)}</div>"
         f"<div>{html.escape(dest)}</div>"
-        f'<div style="white-space:nowrap;font-variant-numeric:tabular-nums;">{html.escape(coord)}</div>'
+        f'<div style="white-space:normal;word-break:break-word;font-variant-numeric:tabular-nums;">'
+        f"{html.escape(local)}</div>"
         "</div>"
     )
 
@@ -786,7 +814,7 @@ def _markdown_tabela_paradas_itinerario(paradas: list[dict]) -> str:
 
 
 def _markdown_paradas_tabela_detalhada(paradas: list[dict]) -> str:
-    """Tabela Markdown (ordem, cidade, medicamento, prioridade, coords) — itinerário em relatórios."""
+    """Tabela Markdown — itinerário em relatórios; local = endereço ou coordenadas."""
     ordenadas = _paradas_list_ordenadas(paradas)
     if not ordenadas:
         return "*Sem paradas neste roteiro.*\n"
@@ -797,14 +825,11 @@ def _markdown_paradas_tabela_detalhada(paradas: list[dict]) -> str:
         remedio = p.get("remedio") or "—"
         prio_num = p.get("prioridade")
         prio = _PRIORIDADE_LABEL.get(prio_num, str(prio_num) if prio_num else "—")
-        lat = _fmt_coord_parada(p.get("latitude"))
-        lon = _fmt_coord_parada(p.get("longitude"))
-        lat_c = lat if lat != "—" else "—"
-        lon_c = lon if lon != "—" else "—"
-        linhas.append(f"| {ordem} | {cidade} | {remedio} | {prio} | {lat_c} | {lon_c} |")
+        local = _md_table_cell_local(_display_local_parada(p))
+        linhas.append(f"| {ordem} | {cidade} | {remedio} | {prio} | {local} |")
     return (
-        "| Ordem | Cidade | Medicamento | Prioridade | Latitude | Longitude |\n"
-        "|-------|--------|-------------|------------|----------|-----------|\n"
+        "| Ordem | Cidade | Medicamento | Prioridade | Endereço |\n"
+        "|-------|--------|-------------|------------|----------|\n"
         + "\n".join(linhas)
         + "\n"
     )
@@ -946,6 +971,32 @@ def _build_exibicao_simplificada_relatorio(ctx: dict) -> dict | None:
     rot_it_chk = ctx.get("rotas_itinerario")
     has_itinerario = isinstance(rot_it_chk, list) and len(rot_it_chk) > 0
     if entregas is None and paradas is None and dist_total is None and not has_itinerario:
+        obs = (ctx.get("observacoes") or "").strip()
+        bu = ctx.get("base_usada") or {}
+        sem_entregas = bu.get("entregas_encontradas") == 0
+        t_resp = ctx.get("tipo_resposta")
+        if obs or sem_entregas or (t_resp in _RELATORIO_TIPO_RESPOSTAS):
+            periodo_label = ""
+            pc = ctx.get("periodo_considerado")
+            if isinstance(pc, dict):
+                periodo_label = pc.get("label") or ""
+                if not periodo_label:
+                    for sub in ("diario", "semanal"):
+                        sub_pc = pc.get(sub)
+                        if isinstance(sub_pc, dict) and sub_pc.get("label"):
+                            periodo_label = sub_pc["label"]
+                            break
+            titulo = f"### Relatório — {periodo_label}" if periodo_label else "### Relatório"
+            if obs:
+                corpo = obs
+            elif sem_entregas:
+                corpo = "Nenhuma entrega encontrada para o período considerado."
+            else:
+                corpo = (
+                    "Não foi possível montar a tabela de métricas para este período. "
+                    "Verifique se existem roteirizações com solução salva no banco."
+                )
+            return {"texto_formatado": f"{titulo}\n\n{corpo}"}
         return None
 
     algo_str = algoritmo
@@ -1492,6 +1543,7 @@ def _paradas_payload_for_roteiro(rot: Roteiro, insumo_map: dict[int, Insumo]) ->
                 "prioridade": ins.prioridade if ins else None,
                 "latitude": ins.latitude if ins else None,
                 "longitude": ins.longitude if ins else None,
+                "endereco": ((ins.endereco or "").strip() or None) if ins else None,
             }
         )
     return out
@@ -1788,9 +1840,7 @@ async def _context_for_delivery_stats(
                 "roteirizacao_id": ultima["roteirizacao_id"],
                 "veiculo_id": ultima["veiculo_id"],
                 "remedio": ultima_ins.remedio if ultima_ins else None,
-                "coordenadas": (
-                    f"{ultima_ins.latitude:.5f}, {ultima_ins.longitude:.5f}" if ultima_ins else None
-                ),
+                "local": _insumo_endereco_ou_coords(ultima_ins),
             }
             if ultima
             else None
@@ -1800,11 +1850,7 @@ async def _context_for_delivery_stats(
                 "roteirizacao_id": ultima_prio["roteirizacao_id"],
                 "veiculo_id": ultima_prio["veiculo_id"],
                 "remedio": ultima_prio_ins.remedio if ultima_prio_ins else None,
-                "coordenadas": (
-                    f"{ultima_prio_ins.latitude:.5f}, {ultima_prio_ins.longitude:.5f}"
-                    if ultima_prio_ins
-                    else None
-                ),
+                "local": _insumo_endereco_ou_coords(ultima_prio_ins),
             }
             if ultima_prio
             else None
@@ -1877,7 +1923,9 @@ async def _context_for_report_breakdown(
                 if ins:
                     por_medicamento[ins.remedio] += 1
                     por_prioridade[ins.prioridade] += 1
-                    key = f"{round(ins.latitude, 4)},{round(ins.longitude, 4)}"
+                    key = (ins.endereco or "").strip() or (
+                        f"{round(ins.latitude, 4)},{round(ins.longitude, 4)}"
+                    )
                     por_endereco[key] += 1
 
     quebra: dict = {}
@@ -2263,7 +2311,7 @@ async def _context_for_daily(db: AsyncSession, period: Period, entrega_limit: in
 
 async def _execute_logistica_tool(db: AsyncSession, args: dict, user_input: str) -> dict:
     """Executa a tool `consultar_base_logistica` com base no banco."""
-    lowered = user_input.lower()
+    lowered = _nfc_lower(user_input)
     intent = (args.get("intent") or "resumo_roteirizacao").strip().lower()
     periodo_key = (args.get("periodo") or "hoje").strip().lower()
     metrica = (args.get("metrica") or "resumo").strip().lower()
@@ -2520,7 +2568,7 @@ async def process_chat_message(
     history_raw: list | None,
 ) -> ChatResponse:
     """Ponto de entrada principal do serviço de chat — orquestra heurísticas, LLM e banco."""
-    lowered = user_input.lower()
+    lowered = _nfc_lower(user_input)
     history = _request_history_as_dicts(history_raw)
 
     if _should_direct_to_ui(lowered):

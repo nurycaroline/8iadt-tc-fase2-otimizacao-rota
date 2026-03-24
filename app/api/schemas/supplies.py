@@ -9,6 +9,7 @@ class InsumoBase(BaseModel):
     volume_m3: float
     peso_gr: float
     cidade: str | None = None
+    endereco: str | None = None
 
 class InsumoCreate(InsumoBase):
     pass

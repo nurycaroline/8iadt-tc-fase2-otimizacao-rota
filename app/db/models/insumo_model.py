@@ -15,3 +15,4 @@ class Insumo(Base):
     volume_m3: Mapped[float] = mapped_column(Float, nullable=True)
     peso_gr: Mapped[float] = mapped_column(Float, nullable=True)
     cidade: Mapped[str | None] = mapped_column(String, nullable=True)
+    endereco: Mapped[str | None] = mapped_column(String, nullable=True)

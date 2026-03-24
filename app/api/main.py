@@ -91,6 +91,19 @@ async def _migrate_insumos_city_column(conn) -> None:
         )
 
 
+async def _migrate_insumos_endereco_column(conn) -> None:
+    """Adiciona coluna endereco à tabela insumos se não existir."""
+    if conn.dialect.name != "sqlite":
+        return
+
+    result = await conn.execute(text("PRAGMA table_info(insumos)"))
+    columns = {row[1] for row in result.fetchall()}
+    if "endereco" not in columns:
+        await conn.execute(
+            text("ALTER TABLE insumos ADD COLUMN endereco VARCHAR")
+        )
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     install_asyncio_exception_handler(asyncio.get_running_loop())
@@ -99,6 +112,7 @@ async def lifespan(app: FastAPI):
         await _migrate_roteiros_distance_column(conn)
         await _migrate_roteirizacoes_data_programada(conn)
         await _migrate_insumos_city_column(conn)
+        await _migrate_insumos_endereco_column(conn)
         await _migrate_roteirizacoes_error_message(conn)
         await _migrate_solucoes_algoritmo_column(conn)
     async with async_session() as db:
