@@ -66,7 +66,7 @@
 <body>
   <header>
     <label>CSV <input type="file" id="fileCsv" accept=".csv,text/csv" /></label>
-    <button type="button" id="btnFetch" title="Só funciona se abrir esta pasta via servidor HTTP">Carregar insumos.csv (HTTP)</button>
+    <button type="button" id="btnFetch" title="Sirva a raiz do repositório via HTTP (ex.: python -m http.server) e abra /scripts/insumos_map_editor.html">Carregar data/insumos.csv (HTTP)</button>
     <label>Cidade
       <select id="citySelect" disabled>
         <option value="">— carregue o CSV —</option>
@@ -91,6 +91,8 @@
   <script>
 (function () {
   const HEADERS = ["latitude", "longitude", "remedio", "prioridade", "volume_m3", "peso_gr", "cidade", "endereco"];
+  /** Caminho do CSV em relação a este HTML (scripts/ → data/). */
+  const INSUMOS_CSV = new URL("../data/insumos.csv", window.location.href);
 
   /** @type {{ cells: string[], _marker?: L.Marker }[]} */
   let rows = [];
@@ -289,8 +291,13 @@
   btnFetch.addEventListener("click", async () => {
     setErr("");
     try {
-      const res = await fetch("insumos.csv", { cache: "no-store" });
-      if (!res.ok) throw new Error("HTTP " + res.status + " — use o seletor de arquivo ou sirva esta pasta (ex.: python -m http.server).");
+      const res = await fetch(INSUMOS_CSV, { cache: "no-store" });
+      if (!res.ok) {
+        throw new Error(
+          "HTTP " + res.status + " — use o seletor de arquivo ou sirva a raiz do repositório " +
+          "(ex.: na raiz do projeto: python -m http.server) e abra http://localhost:PORT/scripts/insumos_map_editor.html"
+        );
+      }
       loadData(await res.text());
     } catch (e) {
       setErr(e.message || String(e));

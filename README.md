@@ -88,6 +88,7 @@ Implementamos visualizadores em tempo real para monitorar a convergência do alg
 ├── scripts/
 │   ├── dev.py                  # Roda API + Streamlit localmente
 │   ├── seed_data.py            # Popular banco com dados de teste
+│   ├── insumos_map_editor.html # Edição lat/lon do insumos.csv no mapa
 │   ├── nsga2_visualizer.py     # Visualizador NSGA-II multi-veículo
 │   ├── pygame_visualizer.py    # Visualizador GA legado (single-vehicle)
 │   └── tps_multi_visualizer.py # Visualizador mTPS multi-veículo
@@ -468,6 +469,17 @@ O TPS opera em modo **Hybrid**, combinando o melhor de várias heurísticas para
 * **Mutação Multimodal:** Aplica simultaneamente **Swap**, **Inversion**, **Relocation** (mover insumo entre veículos) e **Delimiter Mutation** (redefinir tamanhos das rotas movendo separadores).
 * **Refinamento 2-opt Local Search:** Uma busca local limpa as rotas individuais para eliminar cruzamentos geográficos e otimizar o sequenciamento final de cada veículo.
 
+---
+
+## 🗺️ Editor de coordenadas dos insumos (HTML)
+
+[`scripts/insumos_map_editor.html`](scripts/insumos_map_editor.html) — mapa (Leaflet + OpenStreetMap) para ver/editar lat/lon de [`data/insumos.csv`](data/insumos.csv): filtro por cidade, marcadores arrastáveis, detalhes ao clicar e texto CSV completo para copiar.
+
+Carregue o arquivo pelo seletor *CSV* ou, para o botão HTTP, rode `python -m http.server` na **raiz do repo** e abra `http://localhost:PORT/scripts/insumos_map_editor.html`.
+
+O editor **não** altera o arquivo CSV. Você deverá copiar a saída e colar manualmente caso deseje.
+
+Você também pode apagar `data/optimizer.db` e iniciar a aplicação novamente para fazer carregar a lista de insumos atualizados - mas fique atento pois irá perder o histórico de execuções.
 ---
 
 ## 🎮 Visualizadores Pygame
