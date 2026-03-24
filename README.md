@@ -480,6 +480,51 @@ Carregue o arquivo pelo seletor *CSV* ou, para o botão HTTP, rode `python -m ht
 O editor **não** altera o arquivo CSV. Você deverá copiar a saída e colar manualmente caso deseje.
 
 Você também pode apagar `data/optimizer.db` e iniciar a aplicação novamente para fazer carregar a lista de insumos atualizados - mas fique atento pois irá perder o histórico de execuções.
+
+---
+
+## Benchmark de desempenho (NSGA-II vs TPS)
+
+O script [`scripts/benchmark.py`](scripts/benchmark.py) executa os dois algoritmos (`run_nsga2_optimization` e `run_tps_optimization`) sobre os mesmos cenários, repetindo cada combinação várias vezes e gravando métricas em CSV para análise (ex.: Jupyter / pandas).
+
+### Como executar
+
+Na raiz do repositório, com o venv ativado e `PYTHONPATH` apontando para o projeto:
+
+```bash
+PYTHONPATH=. python scripts/benchmark.py
+PYTHONPATH=. python scripts/benchmark.py --runs 5
+PYTHONPATH=. python scripts/benchmark.py --parallel
+PYTHONPATH=. python scripts/benchmark.py --runs 1 --parallel --verbose
+```
+
+### Cenários (fixos no script)
+
+Antes de rodar, o programa carrega e valida a capacidade da frota e imprime uma tabela com todos os cenários únicos. O grid é:
+
+* **Cidades:** `sao_paulo` e `florianopolis` (insumos de [`data/insumos.csv`](data/insumos.csv))
+* **Frota:** 3, 6 ou 10 veículos (primeiras linhas de [`data/vehicles.csv`](data/vehicles.csv))
+* **Orçamento do GA:** `(population_size, n_generations)` em `(150, 300)`, `(250, 600)`, `(400, 1000)`
+* **Algoritmos:** NSGA-II e TPS para cada combinação acima
+
+Se peso ou volume total dos insumos exceder ~95% da soma das capacidades da frota escolhida, o script remove insumos (menor urgência primeiro) até ficar dentro do limite; a coluna `n_stops` na tabela mostra o tamanho final e, quando houver, `(trimmed X→Y)`.
+
+### Opções de linha de comando
+
+| Opção | Efeito |
+| :--- | :--- |
+| `--runs N` | Repetições por cenário (padrão: `10`). Total de execuções = 36 cenários únicos × `N` × 2 algoritmos. |
+| `--parallel` | Usa um pool de processos (até `os.cpu_count()` tarefas em andamento). Mais rápido; `wall_time_s` no CSV fica menos confiável por compartilhamento de CPU. O nome do arquivo de saída termina em `_parallel`. |
+| `--verbose` | Mostra logs por geração dos motores NSGA-II e TPS (ocultos por padrão). |
+
+Em modo interativo (TTY), digite **`p` + Enter** para solicitar pausa: execuções já enviadas ao pool terminam antes da CPU ficar ociosa; o script informa progresso (feito/em fila/total). **`p` + Enter** de novo retoma.
+
+### Arquivos de saída
+
+Os resultados vão para `results/benchmark_YYYYMMDD_HHMMSS_sequential.csv` ou `..._parallel.csv`. Cada linha é uma solução retornada por um algoritmo (NSGA-II pode gerar até três arquétipos; TPS uma), com colunas como `algorithm`, `city`, `n_stops`, `n_vehicles`, `population_size`, `n_generations`, `run_id`, `wall_time_s`, `fitness_*`, custo/tempo, percentis de entrega P1, etc. O arquivo é escrito de forma incremental (flush após cada execução).
+
+> A pasta `results/` está no `.gitignore`; os CSVs não sobem no repositório por padrão.
+
 ---
 
 ## 🎮 Visualizadores Pygame
