@@ -67,7 +67,7 @@ BAR_SPACING = 18
 BAR_BOTTOM_PAD = 6
 
 # ── GA parameters ────────────────────────────────────────────────────────────
-N_VEHICLES = 10
+N_VEHICLES = 6
 BAR_AREA_H = BAR_SPACING * N_VEHICLES + BAR_BOTTOM_PAD
 MAP_HEIGHT = HEIGHT - BAR_AREA_H
 CONFIG = NSGA2Config(
@@ -332,7 +332,7 @@ def draw_sidebar(surface, gen, front_size, selected, mode, paused, show_second, 
                 vol_over = used_vol > v.volume_m3
 
                 kg_str = f"({used_kg:.2f}kg/{v.capacidade_kg:.0f}kg)"
-                vol_str = f"({used_vol:.3f}m\u00b3/{v.volume_m3:.0f}m\u00b3)"
+                vol_str = f"({used_vol:.3f}m\u00b3/{v.volume_m3:.2f}m\u00b3)"
 
                 kg_font = _font(size=13, bold=kg_over)
                 vol_font = _font(size=13, bold=vol_over)
