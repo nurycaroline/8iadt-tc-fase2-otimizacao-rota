@@ -54,7 +54,7 @@ def _init_chat_session_state() -> None:
 
 SUGESTOES = [
     ("🗓️", "Relatório de hoje"),
-    ("📊", "relatório completo"),
+    ("📊", "Relatório completo"),
     ("🚚", "Qual a minha rota de hoje?"),
     ("📋", "Instruções para os motoristas"),
     ("💡", "Sugestões de melhoria"),

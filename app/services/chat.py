@@ -716,6 +716,76 @@ def _parse_entrega_id(lowered: str) -> int | None:
 # ---------------------------------------------------------------------------
 
 
+def _paradas_ordenadas(rt: dict) -> list[dict]:
+    paradas = list(rt.get("paradas") or [])
+
+    def _k(p: dict) -> int:
+        o = p.get("ordem") if p.get("ordem") is not None else p.get("sequencia")
+        try:
+            return int(o)
+        except (TypeError, ValueError):
+            return 0
+
+    paradas.sort(key=_k)
+    return paradas
+
+
+def _markdown_tabela_paradas_itinerario(paradas: list[dict]) -> str:
+    if not paradas:
+        return "*Sem paradas neste roteiro.*\n"
+    linhas: list[str] = []
+    for p in paradas:
+        o = p.get("ordem") if p.get("ordem") is not None else p.get("sequencia")
+        o_str = str(o) if o is not None else "—"
+        cid = (p.get("cidade") or "").strip() or "—"
+        dest = (p.get("remedio") or "").strip() or "—"
+        linhas.append(f"| {o_str} | {cid} | {dest} |")
+    return (
+        "| Ordem | Cidade | Destino (medicamento) |\n"
+        "|-------|--------|----------------------|\n"
+        + "\n".join(linhas)
+        + "\n"
+    )
+
+
+def _markdown_itinerarios_por_veiculo(rotas_enriquecidas: list[dict], vid: int) -> str:
+    """Trecho de itinerário só para um veículo (sem título ###/#### de veículo)."""
+    blocos: list[str] = []
+    for item in rotas_enriquecidas:
+        riz_id = item["entrega"]["id"]
+        data_fmt = ((item["entrega"].get("data_programada_fmt") or "—") or "").strip() or "—"
+        for rt in item.get("rotas_top") or []:
+            if rt["veiculo_id"] != vid:
+                continue
+            blocos.append(f"**Entrega #{riz_id}** · {data_fmt}\n")
+            blocos.append(_markdown_tabela_paradas_itinerario(_paradas_ordenadas(rt)))
+    return "\n".join(blocos).rstrip()
+
+
+def _markdown_itinerarios_rotas_enriquecidas(rotas_enriquecidas: list[dict]) -> str:
+    """
+    Todos os veículos com subtítulo #### por veículo (ex.: relatório).
+    """
+    if not rotas_enriquecidas:
+        return ""
+    by_vid: dict[int, list[tuple[int, str, dict]]] = defaultdict(list)
+    for item in rotas_enriquecidas:
+        riz_id = item["entrega"]["id"]
+        data_fmt = ((item["entrega"].get("data_programada_fmt") or "—") or "").strip() or "—"
+        for rt in item.get("rotas_top") or []:
+            by_vid[rt["veiculo_id"]].append((riz_id, data_fmt, rt))
+
+    blocos: list[str] = []
+    for vid in sorted(by_vid.keys()):
+        segs = sorted(by_vid[vid], key=lambda x: (x[1], x[0]))
+        placa = segs[0][2].get("placa") or "?"
+        blocos.append(f"#### Veículo {placa} (ID {vid})\n")
+        for riz_id, data_fmt, rt in segs:
+            blocos.append(f"**Entrega #{riz_id}** · {data_fmt}\n")
+            blocos.append(_markdown_tabela_paradas_itinerario(_paradas_ordenadas(rt)))
+    return "\n".join(blocos).rstrip()
+
+
 def _humanize_objetivo_sol(objetivos: set[str | None]) -> str:
     objs = {o for o in objetivos if o}
     if not objs:
@@ -779,6 +849,9 @@ def _build_exibicao_simplificada_rotas_periodo(rotas_enriquecidas: list[dict]) -
             f"| **Entregas** | {entregas_val} |\n"
             f"| **Solução** | {sol} |"
         )
+        roteiro_md = _markdown_itinerarios_por_veiculo(rotas_enriquecidas, vid)
+        if roteiro_md:
+            block += f"\n\n#### Roteiro (ordem de visita)\n\n{roteiro_md}"
         blocos_txt.append(block)
         blocos_data.append(
             {
@@ -808,7 +881,9 @@ def _build_exibicao_simplificada_relatorio(ctx: dict) -> dict | None:
     algoritmo = otimizacao.get("algoritmo", "—")
     objetivo = otimizacao.get("objetivo_solucao", "")
 
-    if entregas is None and paradas is None and dist_total is None:
+    rot_it_chk = ctx.get("rotas_itinerario")
+    has_itinerario = isinstance(rot_it_chk, list) and len(rot_it_chk) > 0
+    if entregas is None and paradas is None and dist_total is None and not has_itinerario:
         return None
 
     algo_str = algoritmo
@@ -848,6 +923,14 @@ def _build_exibicao_simplificada_relatorio(ctx: dict) -> dict | None:
     )
 
     texto = f"{titulo}\n\n{tabela}"
+    rot_it = ctx.get("rotas_itinerario")
+    if isinstance(rot_it, list) and rot_it:
+        it_md = _markdown_itinerarios_rotas_enriquecidas(rot_it)
+        if it_md:
+            texto += (
+                "\n\n---\n\n### Itinerários (ordem de visita por veículo)\n\n"
+                + it_md
+            )
     return {"texto_formatado": texto}
 
 
@@ -901,16 +984,19 @@ def _build_exibicao_simplificada_instrucoes_motorista(ctx: dict) -> dict | None:
         parada_rows: list[str] = []
         for p in paradas:
             ordem = p.get("ordem", "—")
+            cidade = (p.get("cidade") or "").strip() or "—"
             remedio = p.get("remedio") or "—"
             prio_num = p.get("prioridade")
             prio = _PRIORIDADE_LABEL.get(prio_num, str(prio_num) if prio_num else "—")
             lat = p.get("latitude") or "—"
             lon = p.get("longitude") or "—"
-            parada_rows.append(f"| {ordem} | {remedio} | {prio} | {lat} | {lon} |")
+            parada_rows.append(
+                f"| {ordem} | {cidade} | {remedio} | {prio} | {lat} | {lon} |"
+            )
 
         parada_table = (
-            "| Ordem | Medicamento | Prioridade | Latitude | Longitude |\n"
-            "|-------|-------------|------------|----------|-----------|\n"
+            "| Ordem | Cidade | Medicamento | Prioridade | Latitude | Longitude |\n"
+            "|-------|--------|-------------|------------|----------|-----------|\n"
             + "\n".join(parada_rows)
         )
 
@@ -1350,6 +1436,7 @@ def _paradas_payload_for_roteiro(rot: Roteiro, insumo_map: dict[int, Insumo]) ->
                 "ordem": p.sequencia,
                 "insumo_id": p.insumo_id,
                 "remedio": ins.remedio if ins else None,
+                "cidade": ins.cidade if ins else None,
                 "prioridade": ins.prioridade if ins else None,
                 "latitude": ins.latitude if ins else None,
                 "longitude": ins.longitude if ins else None,
@@ -1477,6 +1564,23 @@ async def _enrich_relatorio_diario(
     }
 
 
+async def _attach_rotas_itinerario_relatorio(
+    db: AsyncSession,
+    ctx: dict,
+    period_rotas: Period,
+    entrega_limit: int = 40,
+) -> None:
+    """Anexa lista de rotas com paradas para a seção de itinerário no relatório simplificado."""
+    r = await _context_for_routes_in_period(
+        db,
+        period_rotas,
+        entrega_limit,
+        veiculo_ids=None,
+        filtro_explicito=None,
+    )
+    ctx["rotas_itinerario"] = r.get("rotas") or []
+
+
 async def _execute_relatorio_tool(
     db: AsyncSession,
     period: Period,
@@ -1503,35 +1607,42 @@ async def _execute_relatorio_tool(
         }
         enrichment = await _enrich_relatorio_diario(db, wp, entrega_limit=30)
         ctx.update(enrichment)
+        await _attach_rotas_itinerario_relatorio(db, ctx, wp, 40)
     elif rt == "diario":
         ctx = await _context_for_daily(db, period, entrega_limit=30)
         ctx["tipo_resposta"] = "relatorio_diario"
         enrichment = await _enrich_relatorio_diario(db, period, entrega_limit=30)
         ctx.update(enrichment)
+        await _attach_rotas_itinerario_relatorio(db, ctx, period, 40)
     elif rt == "semanal":
         ctx = await _context_for_week(db, period, entrega_limit=30)
         ctx["tipo_resposta"] = "relatorio_semanal"
         enrichment = await _enrich_relatorio_diario(db, period, entrega_limit=30)
         ctx.update(enrichment)
+        await _attach_rotas_itinerario_relatorio(db, ctx, period, 40)
     elif rt in ("por_veiculo", "por_medicamento", "por_prioridade", "por_endereco"):
         ctx = await _context_for_report_breakdown(db, period, entrega_limit=40, relatorio_tipo=rt)
         enrichment = await _enrich_relatorio_diario(db, period, entrega_limit=40)
         ctx.update(enrichment)
+        await _attach_rotas_itinerario_relatorio(db, ctx, period, 40)
     elif rt == "otimizacao_diaria":
         ctx = await _context_for_daily(db, period, entrega_limit=30)
         ctx["tipo_resposta"] = "relatorio_otimizacao_diaria"
         enrichment = await _enrich_relatorio_diario(db, period, entrega_limit=30)
         ctx.update(enrichment)
+        await _attach_rotas_itinerario_relatorio(db, ctx, period, 40)
     elif rt == "otimizacao_semanal":
         ctx = await _context_for_week(db, period, entrega_limit=30)
         ctx["tipo_resposta"] = "relatorio_otimizacao_semanal"
         enrichment = await _enrich_relatorio_diario(db, period, entrega_limit=30)
         ctx.update(enrichment)
+        await _attach_rotas_itinerario_relatorio(db, ctx, period, 40)
     else:
         ctx = await _context_for_week(db, period, entrega_limit=30)
         ctx["tipo_resposta"] = "relatorio_semanal"
         enrichment = await _enrich_relatorio_diario(db, period, entrega_limit=30)
         ctx.update(enrichment)
+        await _attach_rotas_itinerario_relatorio(db, ctx, period, 40)
 
     simp = _build_exibicao_simplificada_relatorio(ctx)
     if simp is not None:
