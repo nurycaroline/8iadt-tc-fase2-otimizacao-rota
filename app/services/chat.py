@@ -790,7 +790,6 @@ def _html_card_parada_itinerario(p: dict, ordem: int) -> str:
         "line-height:1.35;font-size:0.9rem;"
         '">'
         f'<div style="font-weight:700;color:#ff9800;font-size:1.05em;line-height:1.15;">{ordem}</div>'
-        f"<div>{html.escape(cid)}</div>"
         f"<div>{html.escape(dest)}</div>"
         f'<div style="white-space:normal;word-break:break-word;font-variant-numeric:tabular-nums;">'
         f"{html.escape(local)}</div>"
