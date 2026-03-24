@@ -50,7 +50,7 @@ MAP_HEIGHT = HEIGHT - (BAR_SPACING * N_VEHICLES + BAR_BOTTOM_PAD)
 CONFIG = TPSConfig()
 
 csv_path = os.path.join(os.path.dirname(__file__), "..", "data", "insumos.csv")
-deliveries_csv = get_csv_data(csv_path)
+deliveries_csv = [d for d in get_csv_data(csv_path) if d['cidade'].lower() == 'sao_paulo']
 
 ORIGIN_COORD = (-23.5505, -46.6333)
 
