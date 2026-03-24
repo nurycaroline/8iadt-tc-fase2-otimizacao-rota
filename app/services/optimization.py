@@ -37,6 +37,12 @@ from app.ga.tps_multi.tps_config import TPSConfig
 from app.ga.tps_multi.tps_engine import split_routes, tps_multi_generation
 from app.ga.tps_multi.tps_fitness_normalizer import FitnessNormalizer
 from app.ga.tps_multi.tps_population import generate_initial_population_delimiter
+# Funções puras usadas ao persistir solução (custos, cumulativos por trecho, percentis P1).
+from app.services.solution_metrics import (
+    p1_solution_percentiles,
+    route_cost_and_time,
+    route_leg_cumulatives,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -328,6 +334,66 @@ def run_tps_optimization(
 
     return [solucao]
 
+
+def _aggregate_solution_metrics(
+    roteiros: list[Roteiro],
+    p1_arrival_minutes: list[float],
+) -> tuple[float, float | None, float | None, float | None]:
+    """Soma custos dos roteiros e percentis P1 a partir dos tempos de chegada coletados."""
+    custo_total = sum(r.custo_total_reais for r in roteiros)
+    p1_u, p1_75, p1_90 = p1_solution_percentiles(p1_arrival_minutes)
+    return custo_total, p1_u, p1_75, p1_90
+
+
+def _roteiros_from_solucao_result(
+    sr: SolucaoResult,
+    *,
+    origin: tuple[float, float],
+    veiculo_map: dict[int, VeiculoData],
+    distance_matrix: DistanceMatrix,
+    insumo_data_map: dict[int, InsumoData],
+) -> tuple[list[Roteiro], list[float]]:
+    """Materializa ORM Roteiro/Parada + lista de minutos cumulativos nas paradas P1 (para agregação)."""
+    roteiros_db: list[Roteiro] = []
+    p1_arrivals: list[float] = []
+    for rr in sr.roteiros:
+        v = veiculo_map[rr.veiculo_id]
+        custo, tempo_min = route_cost_and_time(
+            rr.distancia_total_m, v.custo_por_km, v.velocidade_media_kmh
+        )
+        paradas_ordered = sorted(rr.paradas, key=lambda p: p.sequencia)
+        ordered_coords = [
+            (insumo_data_map[pr.insumo_id].latitude, insumo_data_map[pr.insumo_id].longitude)
+            for pr in paradas_ordered
+        ]
+        cumul = (
+            route_leg_cumulatives(origin, ordered_coords, distance_matrix, v.velocidade_media_kmh)
+            if ordered_coords
+            else []
+        )
+        rot = Roteiro(
+            veiculo_id=rr.veiculo_id,
+            distancia_total_m=rr.distancia_total_m,
+            prioridade_penalty=rr.prioridade_penalty,
+            custo_total_reais=custo,
+            tempo_viagem_minutos=tempo_min,
+        )
+        for pr in paradas_ordered:
+            dist_km, tempo_c = cumul[pr.sequencia - 1]
+            if insumo_data_map[pr.insumo_id].prioridade == 1:
+                p1_arrivals.append(tempo_c)
+            rot.paradas.append(
+                Parada(
+                    insumo_id=pr.insumo_id,
+                    sequencia=pr.sequencia,
+                    distancia_cumulativa_km=dist_km,
+                    tempo_cumulativo_minutos=tempo_c,
+                )
+            )
+        roteiros_db.append(rot)
+    return roteiros_db, p1_arrivals
+
+
 async def create_optimization_job(
     db: AsyncSession,
     *,
@@ -407,8 +473,33 @@ async def process_optimization_job(
                 )
                 return
 
-            def _persist_solucoes(results: list[SolucaoResult], algoritmo: SolucaoAlgoritmo) -> None:
+            # --- Métricas para persistência (mesmos insumos/veículos da otimização) ---
+            # id -> VeiculoData enfileirado no job (custo/km e velocidade iguais aos do GA/TSP).
+            veiculo_map: dict[int, VeiculoData] = {v.id: v for v in veiculo_data}
+
+            # Matriz GPS origem + paradas: mesma construção conceitual do NSGA-II (legados em metros).
+            insumo_coords = [(i.latitude, i.longitude) for i in insumo_data]
+            persist_matrix = DistanceMatrix([origin] + insumo_coords, coordinate_type="gps")
+            insumo_data_map = {i.id: i for i in insumo_data}
+
+            def _persist_solucoes(
+                results: list[SolucaoResult],
+                algoritmo: SolucaoAlgoritmo,
+                *,
+                veiculo_map: dict[int, VeiculoData],
+                distance_matrix: DistanceMatrix,
+            ) -> None:
                 for sr in results:
+                    roteiros_db, p1_arrivals = _roteiros_from_solucao_result(
+                        sr,
+                        origin=origin,
+                        veiculo_map=veiculo_map,
+                        distance_matrix=distance_matrix,
+                        insumo_data_map=insumo_data_map,
+                    )
+                    custo_sol, p1_u, p1_75, p1_90 = _aggregate_solution_metrics(
+                        roteiros_db, p1_arrivals
+                    )
                     sol = Solucao(
                         roteirizacao_id=roteirizacao_id,
                         algoritmo=algoritmo,
@@ -416,22 +507,28 @@ async def process_optimization_job(
                         fitness_prioridade=sr.fitness_prioridade,
                         ranking=sr.ranking,
                         objetivo_destaque=sr.objetivo_destaque,
+                        custo_total_reais=custo_sol,
+                        p1_ultima_entrega_minutos=p1_u,
+                        p1_percentil_75_minutos=p1_75,
+                        p1_percentil_90_minutos=p1_90,
                     )
-                    for rr in sr.roteiros:
-                        rot = Roteiro(
-                            veiculo_id=rr.veiculo_id,
-                            distancia_total_m=rr.distancia_total_m,
-                            prioridade_penalty=rr.prioridade_penalty,
-                        )
-                        for pr in rr.paradas:
-                            rot.paradas.append(
-                                Parada(insumo_id=pr.insumo_id, sequencia=pr.sequencia)
-                            )
+                    for rot in roteiros_db:
                         sol.roteiros.append(rot)
                     db.add(sol)
 
-            _persist_solucoes(nsga2_results, SolucaoAlgoritmo.NSGA2)
-            _persist_solucoes(tsp_results, SolucaoAlgoritmo.TSP)
+            # Persistência NSGA-II e TSP (mesma função; difere apenas algoritmo no ORM).
+            _persist_solucoes(
+                nsga2_results,
+                SolucaoAlgoritmo.NSGA2,
+                veiculo_map=veiculo_map,
+                distance_matrix=persist_matrix,
+            )
+            _persist_solucoes(
+                tsp_results,
+                SolucaoAlgoritmo.TSP,
+                veiculo_map=veiculo_map,
+                distance_matrix=persist_matrix,
+            )
             roteirizacao.status = RoteirizacaoStatus.CONCLUIDA
             await db.commit()
     except Exception as exc:

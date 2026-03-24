@@ -20,6 +20,8 @@ class Roteiro(Base):
     veiculo_id: Mapped[int] = mapped_column(Integer, nullable=False)
     distancia_total_m: Mapped[float] = mapped_column(Float, nullable=False)
     prioridade_penalty: Mapped[float] = mapped_column(Float, nullable=False)
+    custo_total_reais: Mapped[float] = mapped_column(Float, nullable=False)
+    tempo_viagem_minutos: Mapped[float] = mapped_column(Float, nullable=False)
 
     solucao: Mapped["Solucao"] = relationship("Solucao", back_populates="roteiros")
     paradas: Mapped[list["Parada"]] = relationship(

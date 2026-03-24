@@ -43,7 +43,8 @@ async def test_chat_fluxo_minha_rota_sem_api_key(client, db_session):
         fitness_distancia=5000,
         fitness_prioridade=0,
         objetivo_destaque="distancia",
-        algoritmo=SolucaoAlgoritmo.NSGA2
+        algoritmo=SolucaoAlgoritmo.NSGA2,
+        custo_total_reais=0.0,
     )
     db_session.add(solucao)
     await db_session.flush()
@@ -52,7 +53,9 @@ async def test_chat_fluxo_minha_rota_sem_api_key(client, db_session):
         solucao_id=solucao.id,
         veiculo_id=1,
         distancia_total_m=5000.0,
-        prioridade_penalty=0.0
+        prioridade_penalty=0.0,
+        custo_total_reais=0.0,
+        tempo_viagem_minutos=0.0,
     )
     db_session.add(roteiro)
     await db_session.flush()
@@ -60,7 +63,9 @@ async def test_chat_fluxo_minha_rota_sem_api_key(client, db_session):
     parada = Parada(
         roteiro_id=roteiro.id,
         insumo_id=1,
-        sequencia=1
+        sequencia=1,
+        distancia_cumulativa_km=0.0,
+        tempo_cumulativo_minutos=0.0,
     )
     db_session.add(parada)
 

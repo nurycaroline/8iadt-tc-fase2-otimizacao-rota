@@ -79,6 +79,10 @@ class TestChatContextRoutesPeriod(unittest.IsolatedAsyncioTestCase):
                 fitness_prioridade=0.1,
                 ranking=1,
                 objetivo_destaque="distancia",
+                custo_total_reais=0.07,
+                p1_ultima_entrega_minutos=9.5,
+                p1_percentil_75_minutos=9.5,
+                p1_percentil_90_minutos=9.5,
             )
             session.add(sol_rank1)
             await session.flush()
@@ -88,13 +92,27 @@ class TestChatContextRoutesPeriod(unittest.IsolatedAsyncioTestCase):
                 veiculo_id=1,
                 distancia_total_m=10.5,
                 prioridade_penalty=0.2,
+                custo_total_reais=0.05,
+                tempo_viagem_minutos=0.0105,
             )
             session.add(roteiro_v1)
             await session.flush()
             session.add_all(
                 [
-                    Parada(roteiro_id=roteiro_v1.id, insumo_id=1, sequencia=1),
-                    Parada(roteiro_id=roteiro_v1.id, insumo_id=2, sequencia=2),
+                    Parada(
+                        roteiro_id=roteiro_v1.id,
+                        insumo_id=1,
+                        sequencia=1,
+                        distancia_cumulativa_km=0.82,
+                        tempo_cumulativo_minutos=9.5,
+                    ),
+                    Parada(
+                        roteiro_id=roteiro_v1.id,
+                        insumo_id=2,
+                        sequencia=2,
+                        distancia_cumulativa_km=1.64,
+                        tempo_cumulativo_minutos=21.0,
+                    ),
                 ]
             )
 
@@ -103,10 +121,20 @@ class TestChatContextRoutesPeriod(unittest.IsolatedAsyncioTestCase):
                 veiculo_id=2,
                 distancia_total_m=5.0,
                 prioridade_penalty=0.1,
+                custo_total_reais=0.02,
+                tempo_viagem_minutos=0.005,
             )
             session.add(roteiro_v2)
             await session.flush()
-            session.add(Parada(roteiro_id=roteiro_v2.id, insumo_id=1, sequencia=1))
+            session.add(
+                Parada(
+                    roteiro_id=roteiro_v2.id,
+                    insumo_id=1,
+                    sequencia=1,
+                    distancia_cumulativa_km=0.51,
+                    tempo_cumulativo_minutos=6.0,
+                )
+            )
 
             sol_rank2 = Solucao(
                 roteirizacao_id=1,
@@ -115,6 +143,10 @@ class TestChatContextRoutesPeriod(unittest.IsolatedAsyncioTestCase):
                 fitness_prioridade=0.15,
                 ranking=2,
                 objetivo_destaque=None,
+                custo_total_reais=0.06,
+                p1_ultima_entrega_minutos=27.5,
+                p1_percentil_75_minutos=27.5,
+                p1_percentil_90_minutos=27.5,
             )
             session.add(sol_rank2)
             await session.flush()
@@ -124,13 +156,27 @@ class TestChatContextRoutesPeriod(unittest.IsolatedAsyncioTestCase):
                 veiculo_id=1,
                 distancia_total_m=11.0,
                 prioridade_penalty=0.3,
+                custo_total_reais=0.06,
+                tempo_viagem_minutos=0.011,
             )
             session.add(roteiro_v1_r2)
             await session.flush()
             session.add_all(
                 [
-                    Parada(roteiro_id=roteiro_v1_r2.id, insumo_id=2, sequencia=1),
-                    Parada(roteiro_id=roteiro_v1_r2.id, insumo_id=1, sequencia=2),
+                    Parada(
+                        roteiro_id=roteiro_v1_r2.id,
+                        insumo_id=2,
+                        sequencia=1,
+                        distancia_cumulativa_km=1.08,
+                        tempo_cumulativo_minutos=14.0,
+                    ),
+                    Parada(
+                        roteiro_id=roteiro_v1_r2.id,
+                        insumo_id=1,
+                        sequencia=2,
+                        distancia_cumulativa_km=2.05,
+                        tempo_cumulativo_minutos=27.5,
+                    ),
                 ]
             )
 
@@ -142,6 +188,10 @@ class TestChatContextRoutesPeriod(unittest.IsolatedAsyncioTestCase):
                 fitness_prioridade=9.9,
                 ranking=4,
                 objetivo_destaque="tsp",
+                custo_total_reais=5.00,
+                p1_ultima_entrega_minutos=None,
+                p1_percentil_75_minutos=None,
+                p1_percentil_90_minutos=None,
             )
             session.add(sol_tsp)
             await session.flush()
@@ -150,10 +200,20 @@ class TestChatContextRoutesPeriod(unittest.IsolatedAsyncioTestCase):
                 veiculo_id=1,
                 distancia_total_m=999.0,
                 prioridade_penalty=9.0,
+                custo_total_reais=5.00,
+                tempo_viagem_minutos=0.999,
             )
             session.add(roteiro_tsp)
             await session.flush()
-            session.add(Parada(roteiro_id=roteiro_tsp.id, insumo_id=2, sequencia=1))
+            session.add(
+                Parada(
+                    roteiro_id=roteiro_tsp.id,
+                    insumo_id=2,
+                    sequencia=1,
+                    distancia_cumulativa_km=0.95,
+                    tempo_cumulativo_minutos=12.4,
+                )
+            )
 
             await session.commit()
 
@@ -221,6 +281,10 @@ class TestChatContextRoutesPeriod(unittest.IsolatedAsyncioTestCase):
                 fitness_prioridade=7.0,
                 ranking=1,
                 objetivo_destaque="tsp",
+                custo_total_reais=3.89,
+                p1_ultima_entrega_minutos=None,
+                p1_percentil_75_minutos=None,
+                p1_percentil_90_minutos=None,
             )
             session.add(sol_tsp_r1)
             await session.flush()
@@ -229,10 +293,20 @@ class TestChatContextRoutesPeriod(unittest.IsolatedAsyncioTestCase):
                 veiculo_id=1,
                 distancia_total_m=777.0,
                 prioridade_penalty=7.0,
+                custo_total_reais=3.89,
+                tempo_viagem_minutos=0.777,
             )
             session.add(rot_tsp)
             await session.flush()
-            session.add(Parada(roteiro_id=rot_tsp.id, insumo_id=2, sequencia=1))
+            session.add(
+                Parada(
+                    roteiro_id=rot_tsp.id,
+                    insumo_id=2,
+                    sequencia=1,
+                    distancia_cumulativa_km=0.74,
+                    tempo_cumulativo_minutos=9.65,
+                )
+            )
             await session.commit()
 
         async with self.Session() as session:
@@ -329,6 +403,10 @@ class TestChatContextRoutesPeriod(unittest.IsolatedAsyncioTestCase):
                 fitness_prioridade=0.05,
                 ranking=1,
                 objetivo_destaque="distancia",
+                custo_total_reais=0.50,
+                p1_ultima_entrega_minutos=12.75,
+                p1_percentil_75_minutos=12.75,
+                p1_percentil_90_minutos=12.75,
             )
             session.add(sol_f)
             await session.flush()
@@ -337,10 +415,20 @@ class TestChatContextRoutesPeriod(unittest.IsolatedAsyncioTestCase):
                 veiculo_id=1,
                 distancia_total_m=100.0,
                 prioridade_penalty=0.1,
+                custo_total_reais=0.50,
+                tempo_viagem_minutos=0.10,
             )
             session.add(r_roteiro)
             await session.flush()
-            session.add(Parada(roteiro_id=r_roteiro.id, insumo_id=1, sequencia=1))
+            session.add(
+                Parada(
+                    roteiro_id=r_roteiro.id,
+                    insumo_id=1,
+                    sequencia=1,
+                    distancia_cumulativa_km=0.15,
+                    tempo_cumulativo_minutos=12.75,
+                )
+            )
             await session.commit()
 
         p = chat_routes._period_from_local_dates(

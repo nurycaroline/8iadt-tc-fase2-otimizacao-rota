@@ -6,6 +6,8 @@ import pandas as pd
 import pydeck as pdk
 import streamlit as st
 
+from app.services.solution_metrics import fmt_minutos
+
 _PATH_PALETTE = [
     [30, 100, 220],
     [220, 80, 40],
@@ -152,7 +154,9 @@ def _vehicle_multiselect(
             placa = veiculo_map.get(vid, {}).get("placa", f"ID {vid}")
             has_stops = bool(roteiro.get("paradas"))
             has_route_metrics = has_stops and (
-                "distancia_total_m" in roteiro and "prioridade_penalty" in roteiro
+                "distancia_total_m" in roteiro
+                and "prioridade_penalty" in roteiro
+                and "custo_total_reais" in roteiro
             )
             total_insumos = len(roteiro.get("paradas") or [])
             dist_km = float(roteiro.get("distancia_total_m", 0.0)) / 1000
@@ -166,7 +170,7 @@ def _vehicle_multiselect(
                             "<div style='background: rgba(128,128,128,0.35);"
                             "border: 1px solid rgba(140,140,140,0.9);"
                             "border-radius: 0.6rem; padding: 0.55rem 0.65rem;"
-                            "min-height: 92px; height: 92px; min-width: 200px; margin: 0;'>"
+                            "min-height: 132px; height: 138px; min-width: 200px; margin: 0;'>"
                             f"<p style='margin:0; color:#E5E7EB; line-height:1.25;'>"
                             f"#{vid} · {placa}<br/>Veículo não utilizado"
                             "</p>"
@@ -191,8 +195,8 @@ def _vehicle_multiselect(
                     border: 1px solid {_rgb(color, 1.0)} !important;
                     border-radius: 0.6rem !important;
                     padding: 0.55rem 0.65rem !important;
-                    min-height: 92px !important;
-                    height: 92px !important;
+                    min-height: 132px !important;
+                    height: 138px !important;
                     min-width: 200px !important;
                     margin: 0 !important;
                 }}
@@ -219,7 +223,12 @@ def _vehicle_multiselect(
             )
 
             details = (
-                f"Distância: {dist_km:.1f} km\nPenalidade: {penalty:.0f}\nQtd. deInsumos: {total_insumos}"
+                (
+                    f"Distância: {dist_km:.1f} km\nPenalidade: {penalty:.0f}\n"
+                    f"Insumos: {total_insumos}\n"
+                    f"Custo: R$ {float(roteiro.get('custo_total_reais', 0)):.2f}\n"
+                    f"Tempo: {fmt_minutos(roteiro.get('tempo_viagem_minutos'))}"
+                )
                 if has_route_metrics
                 else "Veículo não utilizado\nInsumos: 0"
             )
@@ -287,6 +296,14 @@ def render_solution_visualization(
         mc1, mc2 = st.columns(2)
         mc1.metric("📏 Fitness Distância", f"{sol['fitness_distancia'] / 1000:.2f} km")
         mc2.metric("⚡ Penalidade de Prioridade", f"{sol['fitness_prioridade']:.0f}")
+
+    with st.container(border=True):
+        m_cost, m_p1_last, m_p1_90, m_p1_75 = st.columns(4)
+        ct = sol.get("custo_total_reais")
+        m_cost.metric("Custo Total", f"R$ {ct:.2f}" if ct is not None else "—")
+        m_p1_last.metric("Última Entrega P1", fmt_minutos(sol.get("p1_ultima_entrega_minutos")))
+        m_p1_90.metric("P1 90%", fmt_minutos(sol.get("p1_percentil_90_minutos")))
+        m_p1_75.metric("P1 75%", fmt_minutos(sol.get("p1_percentil_75_minutos")))
 
     rotas_by_veiculo: dict[int, list[dict]] = {}
     for r in sol.get("roteiros") or []:

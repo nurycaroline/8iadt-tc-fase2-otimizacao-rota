@@ -79,6 +79,8 @@ async def otimizar_roteirizacao(body: RoteirizacaoCreate, db: AsyncSession = Dep
                 id=int(veic.id),
                 capacidade_kg=float(veic.capacidade_kg),
                 volume_m3=float(veic.volume_m3),
+                custo_por_km=float(veic.custo_por_km),
+                velocidade_media_kmh=float(veic.velocidade_media_kmh),
             )
         )
 

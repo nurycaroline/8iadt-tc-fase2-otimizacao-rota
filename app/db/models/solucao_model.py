@@ -23,6 +23,10 @@ class Solucao(Base):
     fitness_distancia: Mapped[float] = mapped_column(Float, nullable=False)
     fitness_prioridade: Mapped[float] = mapped_column(Float, nullable=False)
     ranking: Mapped[int] = mapped_column(Integer, nullable=False)
+    custo_total_reais: Mapped[float] = mapped_column(Float, nullable=False)
+    p1_ultima_entrega_minutos: Mapped[float | None] = mapped_column(Float, nullable=True)
+    p1_percentil_75_minutos: Mapped[float | None] = mapped_column(Float, nullable=True)
+    p1_percentil_90_minutos: Mapped[float | None] = mapped_column(Float, nullable=True)
     objetivo_destaque: Mapped[str | None] = mapped_column(String, nullable=True)
 
     roteirizacao: Mapped["Roteirizacao"] = relationship("Roteirizacao", back_populates="solucoes")

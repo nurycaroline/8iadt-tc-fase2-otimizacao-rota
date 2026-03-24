@@ -17,6 +17,8 @@ class RoteirizacaoCreate(BaseModel):
 class ParadaResponse(BaseModel):
     insumo_id: int
     sequencia: int
+    distancia_cumulativa_km: float | None = None
+    tempo_cumulativo_minutos: float | None = None
 
     model_config = {"from_attributes": True}
 
@@ -27,6 +29,8 @@ class RoteiroResponse(BaseModel):
         description="Distância total do roteiro em metros."
     )
     prioridade_penalty: float
+    custo_total_reais: float | None = None
+    tempo_viagem_minutos: float | None = None
     paradas: list[ParadaResponse] = []
 
     model_config = {"from_attributes": True}
@@ -40,6 +44,10 @@ class SolucaoResponse(BaseModel):
     fitness_prioridade: float
     ranking: int
     objetivo_destaque: str | None
+    custo_total_reais: float | None = None
+    p1_ultima_entrega_minutos: float | None = None
+    p1_percentil_75_minutos: float | None = None
+    p1_percentil_90_minutos: float | None = None
     roteiros: list[RoteiroResponse] = []
 
     model_config = {"from_attributes": True}
