@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from typing import Literal
 
+from app.ga.nsga2.balance_metrics import BalanceMetric
+
 
 @dataclass
 class NSGA2Config:
@@ -27,7 +29,8 @@ class NSGA2Config:
     two_opt_n_individuals: int = 10
 
     # --- Results --------------------------------------------------------------
-    top_n_results: int = 3
+    #: Balance metric for the ``equilibrada`` archetype (see ``balance_metrics``; applied in NSGA-II result selection).
+    balance_metric: BalanceMetric = "l2_normalized"
 
     def to_dict(self) -> dict:
         return asdict(self)

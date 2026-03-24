@@ -20,6 +20,11 @@ from app.ga.model.roteiro_result import RoteiroResult
 from app.ga.model.solucao_result import SolucaoResult
 from app.ga.model.veiculo_data import VeiculoData
 from app.ga.nsga2 import Individual, NSGA2Config, evaluate, nsga2_generation
+from app.ga.nsga2.balance_metrics import (
+    BalanceMetric,
+    l2_normalized_balance_score,
+    sum_normalized_balance_score,
+)
 from app.ga.nsga2.population import (
     generate_hybrid,
     generate_kmeans_convex_hull,
@@ -38,11 +43,32 @@ logger = logging.getLogger(__name__)
 ORIGIN: Tuple[float, float] = (-23.5505, -46.6333)
 
 
-def _assign_objetivo_destaque(unique: list[Individual]) -> list[str | None]:
-    """Labels: distancia, prioridade, ambos, equilibrada, or None for remaining."""
-    n = len(unique)
-    if n == 0:
+def _archetype_label_sort_key(lab: str) -> tuple[int, int]:
+    """Order rows: distancia → prioridade → equilibrada; ambos first when paired with equilibrada."""
+    return {
+        "distancia": (0, 0),
+        "prioridade": (0, 1),
+        "ambos": (0, 0),
+        "equilibrada": (1, 0),
+    }[lab]
+
+
+def _collect_nsga2_archetype_pairs(
+    unique: list[Individual],
+    *,
+    balance_metric: BalanceMetric,
+) -> list[tuple[Individual, str]]:
+    """
+    At most three (Individual, objetivo_destaque) pairs from the full deduped rank-0 front.
+
+    Labels per index: ``distancia``, ``prioridade``, ``ambos``, ``equilibrada``, or unlabelled.
+    ``equilibrada`` uses :func:`app.ga.nsga2.balance_metrics.sum_normalized_balance_score`
+    when ``balance_metric`` is ``\"sum_normalized\"``, matching the NSGA-II visualizer;
+    use ``\"l2_normalized\"`` for the older Euclidean rule.
+    """
+    if not unique:
         return []
+    n = len(unique)
     dists = [ind.total_distance for ind in unique]
     prios = [ind.total_priority_penalty for ind in unique]
     idx_dist = min(range(n), key=lambda i: (dists[i], i))
@@ -56,29 +82,23 @@ def _assign_objetivo_destaque(unique: list[Individual]) -> list[str | None]:
         labels[idx_prio] = "prioridade"
 
     candidates = [i for i in range(n) if labels[i] is None]
-    if not candidates:
-        return labels
+    if candidates:
 
-    d_min, d_max = min(dists), max(dists)
-    p_min, p_max = min(prios), max(prios)
+        def balance_score(i: int) -> float:
+            if balance_metric == "sum_normalized":
+                return sum_normalized_balance_score(dists, prios, i)
+            return l2_normalized_balance_score(dists, prios, i)
 
-    def norm_d(i: int) -> float:
-        if d_max == d_min:
-            return 0.0
-        return (dists[i] - d_min) / (d_max - d_min)
+        idx_bal = min(candidates, key=lambda i: (balance_score(i), i))
+        labels[idx_bal] = "equilibrada"
 
-    def norm_p(i: int) -> float:
-        if p_max == p_min:
-            return 0.0
-        return (prios[i] - p_min) / (p_max - p_min)
-
-    def balance_score(i: int) -> float:
-        nd, np_ = norm_d(i), norm_p(i)
-        return (nd * nd + np_ * np_) ** 0.5
-
-    idx_bal = min(candidates, key=lambda i: (balance_score(i), i))
-    labels[idx_bal] = "equilibrada"
-    return labels
+    indexed = [
+        (i, unique[i], lab)
+        for i, lab in enumerate(labels)
+        if lab is not None
+    ]
+    indexed.sort(key=lambda t: (_archetype_label_sort_key(t[2]), t[0]))
+    return [(ind, lab) for _, ind, lab in indexed]
 
 
 def run_nsga2_optimization(
@@ -90,7 +110,7 @@ def run_nsga2_optimization(
     """
     Run a single joint NSGA-II optimization across all vehicles.
 
-    Returns a list of Pareto-optimal solutions (up to config.top_n_results).
+    Returns at most three NSGA-II archetypes on the deduplicated Pareto front (rank 0).
     """
     if config is None:
         config = NSGA2Config()
@@ -151,7 +171,7 @@ def run_nsga2_optimization(
     front_0 = fronts[0] if fronts else []
     front_0.sort(key=lambda ind: ind.total_distance)
 
-    # Deduplicate and pick top N
+    # Deduplicate
     seen: set[tuple] = set()
     unique: list[Individual] = []
     for ind in front_0:
@@ -159,13 +179,13 @@ def run_nsga2_optimization(
         if key not in seen:
             seen.add(key)
             unique.append(ind)
-        if len(unique) == config.top_n_results:
-            break
 
-    destaque_labels = _assign_objetivo_destaque(unique)
+    archetype_pairs = _collect_nsga2_archetype_pairs(
+        unique, balance_metric=config.balance_metric
+    )
     results: list[SolucaoResult] = []
 
-    for ranking, (individual, objetivo_destaque) in enumerate(zip(unique, destaque_labels), start=1):
+    for ranking, (individual, objetivo_destaque) in enumerate(archetype_pairs, start=1):
         routes = individual.decode_routes()
         roteiros: list[RoteiroResult] = []
 

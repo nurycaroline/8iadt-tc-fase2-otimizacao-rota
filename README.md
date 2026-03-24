@@ -311,14 +311,25 @@ Entidade mestre que agrupa uma tentativa de otimização para uma data específi
 | `error_message` | String | Mensagem de erro em caso de falha na execução |
 
 #### 🏆 Solução (`solucoes`)
-Representa cada ponto da **Fronteira de Pareto** gerada pelo NSGA-II.
+Representa uma solução persistida para a roteirização. No NSGA-II, até **três** linhas são geradas — arquétipos escolhidos no **frente de Pareto deduplicado** (rank 0), não o fronte inteiro.
 
 | Campo | Tipo | Descrição |
 | :--- | :--- | :--- |
 | `fitness_distancia` | Float | Custo total de distância da solução |
 | `fitness_prioridade` | Float | Penalidade total por inversão de prioridades |
-| `ranking` | Integer | Nível de dominância no algoritmo |
-| `objetivo_destaque` | String | Rótulo (`Distância`, `Prioridade` ou `Equilibrada`) |
+| `ranking` | Integer | Ordem da solução na lista retornada (1…n, n ≤ 3 no NSGA-II) |
+| `objetivo_destaque` | String ou null | Ver tabela abaixo |
+
+**Valores de `objetivo_destaque`**
+
+| Valor | Significado |
+| :--- | :--- |
+| `distancia` | NSGA-II: menor `total_distance` entre os indivíduos únicos do frente (rank 0). |
+| `prioridade` | NSGA-II: menor `total_priority_penalty` nesse mesmo conjunto (quando não é a mesma rota que `distancia`). |
+| `equilibrada` | NSGA-II: melhor equilíbrio (métrica `balance_metric` em `NSGA2Config`), entre candidatos que não receberam `distancia` / `prioridade` / `ambos`. |
+| `ambos` | NSGA-II: a mesma rota minimiza distância e penalidade de prioridade. |
+| `tsp` | Ramo TSP / `run_tps_optimization` (não NSGA-II). |
+| `null` | Sem rótulo (se aplicável em outros fluxos). |
 
 #### 🗺️ Roteiro e Parada (`roteiros` e `paradas`)
 O detalhamento logístico final.
@@ -411,7 +422,7 @@ Os parâmetros de controle da evolução estão centralizados em `app/ga/nsga2/c
 * **2-opt Local Search:** Otimização refinada de sub-rotas habilitada com cadência de 1 geração, aplicada nos 10 melhores indivíduos de cada iteração para eliminar cruzamentos geográficos.
 
 #### 📊 Resultados
-O sistema extrai os **Top 3 resultados** do Fronte de Pareto ao final da execução, destacando as soluções que melhor representam os extremos (Distância vs. Prioridade) e o ponto de equilíbrio (Equilibrada).
+Ao final da execução, o sistema deduplica **todo** o frente não dominado (rank 0), calcula globalmente o melhor em distância, o melhor em prioridade e (quando há candidatos livres) o mais equilibrado segundo `balance_metric`, e persiste **no máximo três** soluções rotuladas (`distancia`, `prioridade`, `equilibrada` e/ou `ambos`).
 
 ---
 ## 🚛 TPS — Transportation Problem Solver (Motor de Roteirização)

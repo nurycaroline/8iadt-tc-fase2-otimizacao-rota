@@ -9,7 +9,7 @@ Controls:
     RIGHT      - Step one generation (when paused)
     1          - Show individual with shortest distance
     2          - Show individual with smallest priority penalty
-    3          - Show most balanced individual (min-max normalized sum)
+    3          - Show most balanced individual (see app.ga.nsga2.balance_metrics)
     S          - Toggle second-best overlay
     Q / ESC    - Quit
 """
@@ -31,6 +31,7 @@ matplotlib.use("Agg")
 from app.ga.distance_matrix import DistanceMatrix
 from app.ga.individual import Stop
 from app.ga.model.veiculo_data import VeiculoData
+from app.ga.nsga2.balance_metrics import pick_most_balanced_individual
 from app.ga.nsga2.config import NSGA2Config
 from app.ga.nsga2.engine import evaluate, nsga2_generation
 from app.ga.nsga2.individual import Individual
@@ -174,17 +175,11 @@ def pick_individual(front: list[Individual], mode: int) -> Individual | None:
         return min(front, key=lambda ind: ind.total_distance)
     if mode == MODE_PRIORITY:
         return min(front, key=lambda ind: ind.total_priority_penalty)
-    dists = [ind.total_distance for ind in front]
-    pens = [ind.total_priority_penalty for ind in front]
-    d_min, d_max = min(dists), max(dists)
-    p_min, p_max = min(pens), max(pens)
-    d_span = d_max - d_min or 1
-    p_span = p_max - p_min or 1
-
-    def score(ind):
-        return (ind.total_distance - d_min) / d_span + (ind.total_priority_penalty - p_min) / p_span
-
-    return min(front, key=score)
+    if mode == MODE_BALANCED or mode == MODE_CUSTOM:
+        # Same rule as default ``objetivo_destaque`` / ``NSGA2Config.balance_metric``.
+        # MODE_CUSTOM hits this path only when no click selection yet (see draw_frame).
+        return pick_most_balanced_individual(front, metric="l2_normalized")
+    return None
 
 
 # ── Drawing helpers ──────────────────────────────────────────────────────────
