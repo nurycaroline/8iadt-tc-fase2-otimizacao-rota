@@ -134,6 +134,11 @@ if not insumos_df.empty:
 
 KEY_DF_VEICULOS = "df_sel_veiculos_rota"
 KEY_DF_INSUMOS = "df_sel_insumos_rota"
+# One Streamlit dataframe key per cidade so row selection is not reused across cities.
+KEY_DF_INSUMOS_CITY = f"{KEY_DF_INSUMOS}_{cidade_origem}"
+
+if not insumos_df.empty:
+    insumos_df = insumos_df[insumos_df["cidade"] == cidade_origem].reset_index(drop=True)
 
 with st.popover("Selecionar veículos", width="stretch"):
     st.dataframe(
@@ -159,20 +164,22 @@ st.caption(
     else "Nenhum veículo selecionado."
 )
 
-st.caption(f"{len(insumos)} insumo(s) disponível(is).")
+st.caption(
+    f"{len(insumos_df)} insumo(s) disponível(is) para {cidade_origem.replace('_', ' ')}."
+)
 
 with st.popover("Selecionar insumos", width="stretch"):
     st.dataframe(
         insumos_df,
         on_select="rerun",
         selection_mode="multi-row",
-        key=KEY_DF_INSUMOS,
+        key=KEY_DF_INSUMOS_CITY,
         use_container_width=True,
         hide_index=True,
         height=320,
     )
 
-insumo_ids_sel = _ids_from_dataframe_selection(insumos_df, KEY_DF_INSUMOS)
+insumo_ids_sel = _ids_from_dataframe_selection(insumos_df, KEY_DF_INSUMOS_CITY)
 ni = len(insumo_ids_sel)
 peso_total_kg = (
     sum((insumo_map[iid].get("peso_gr") or 0) for iid in insumo_ids_sel) / 1000.0
