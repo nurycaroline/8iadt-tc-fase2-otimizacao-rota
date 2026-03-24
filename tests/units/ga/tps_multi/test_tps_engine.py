@@ -1,11 +1,14 @@
 import pytest
 from unittest.mock import MagicMock
+
+from app.ga.tps_multi.tps_adaptative_penalty import AdaptivePenalty
 from app.ga.tps_multi.tps_engine import (
     fitness_capacidade,
     evaluate_and_sort,
     tps_multi_generation
 )
 from app.ga.tps_multi.tps_config import TPSConfig
+from app.ga.tps_multi.tps_fitness_normalizer import FitnessNormalizer
 
 
 def test_fitness_capacidade_penalty(mock_vehicles):
@@ -21,6 +24,8 @@ def test_fitness_capacidade_penalty(mock_vehicles):
 
 def test_evaluate_and_sort_logic(mock_insumos, mock_dist_matrix, mock_vehicles):
     config = TPSConfig()
+    normalizer = FitnessNormalizer()
+    penalty = AdaptivePenalty()
     origin = {'latitude': -23.55, 'longitude': -46.63}
 
     population = [
@@ -28,7 +33,7 @@ def test_evaluate_and_sort_logic(mock_insumos, mock_dist_matrix, mock_vehicles):
         {"rota": list(reversed(mock_insumos)), "quebras": [5]}
     ]
 
-    pop_s, fit_s, met_s = evaluate_and_sort(population, mock_dist_matrix, mock_vehicles, origin, config)
+    pop_s, fit_s, met_s = evaluate_and_sort(population, mock_dist_matrix, mock_vehicles, origin, config, normalizer, penalty)
 
     assert len(pop_s) == 2
     assert fit_s[0] <= fit_s[1]
@@ -37,12 +42,14 @@ def test_evaluate_and_sort_logic(mock_insumos, mock_dist_matrix, mock_vehicles):
 
 def test_tps_multi_generation_elitism(mock_insumos, mock_vehicles, mock_dist_matrix):
     config = TPSConfig(population_size=4)
+    normalizer = FitnessNormalizer()
+    penalty = AdaptivePenalty()
     origin = {'latitude': -23.55, 'longitude': -46.63}
 
     # Criar população inicial com 4 indivíduos
     pop = [{"rota": mock_insumos, "quebras": [5]} for _ in range(4)]
 
-    new_pop, best_met = tps_multi_generation(pop, origin, mock_dist_matrix, config, mock_vehicles)
+    new_pop, best_met = tps_multi_generation(pop, origin, mock_dist_matrix, config, mock_vehicles, normalizer, penalty)
 
     assert len(new_pop) == 4
     assert "total" in best_met

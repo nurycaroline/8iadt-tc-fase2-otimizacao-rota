@@ -8,7 +8,7 @@ class TPSConfig:
     pesos: Dict[str, float] = field(default_factory=lambda: {
         "prioridade": 30.0,  # Cada ponto de erro de ordem custa 50
         "distancia": 10.0,  # Custo por KM percorrido
-        "capacidade": 100.0,  # Penalidade severa para estouro de peso/volume
+        "capacidade": 50.0,  # Penalidade severa para estouro de peso/volume
         "ociosidade": 5.0,  # Penalidade para veículos muito vazios
         "balanceamento": 2.0  # Equilíbrio de quilometragem entre a frota
     })

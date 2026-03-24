@@ -431,12 +431,12 @@ A representação do cromossomo é o coração da inteligência operacional do p
 O comportamento do motor é regido por uma função de fitness multiobjetivo, cujos pesos e parâmetros são centralizados na classe `TPSConfig`. Isso permite o ajuste fino do "comportamento" da IA:
 
 | Penalidade (Peso) | Valor | Descrição |
-| :--- | :--- | :--- |
-| **Capacidade** | 100.0 | **Hard Constraint**: Punição máxima para estouro de peso (`capacidade_kg`) ou volume (`volume_m3`). |
-| **Prioridade** | 30.0 | Punição por erro de sequenciamento (ex: entregar item urgente após um comum). |
-| **Distância** | 10.0 | Custo direto por quilômetro percorrido, incentivando rotas curtas. |
-| **Ociosidade** | 5.0 | Penaliza veículos subutilizados, forçando a consolidação de carga em menos veículos se necessário. |
-| **Balanceamento** | 2.0 | Busca equilibrar a quilometragem total entre os veículos ativos da frota. |
+| :--- |:------| :--- |
+| **Capacidade** | 50.0  | **Hard Constraint**: Punição máxima para estouro de peso (`capacidade_kg`) ou volume (`volume_m3`). |
+| **Prioridade** | 30.0  | Punição por erro de sequenciamento (ex: entregar item urgente após um comum). |
+| **Distância** | 10.0  | Custo direto por quilômetro percorrido, incentivando rotas curtas. |
+| **Ociosidade** | 5.0   | Penaliza veículos subutilizados, forçando a consolidação de carga em menos veículos se necessário. |
+| **Balanceamento** | 2.0   | Busca equilibrar a quilometragem total entre os veículos ativos da frota. |
 
 ### 🧬 Estratégias Híbridas de Evolução
 

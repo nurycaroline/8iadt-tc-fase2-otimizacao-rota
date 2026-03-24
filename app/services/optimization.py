@@ -27,8 +27,10 @@ from app.ga.nsga2.population import (
     generate_random,
 )
 from app.ga.nsga2.sorting import fast_non_dominated_sort
+from app.ga.tps_multi.tps_adaptative_penalty import AdaptivePenalty
 from app.ga.tps_multi.tps_config import TPSConfig
 from app.ga.tps_multi.tps_engine import split_routes, tps_multi_generation
+from app.ga.tps_multi.tps_fitness_normalizer import FitnessNormalizer
 from app.ga.tps_multi.tps_population import generate_initial_population_delimiter
 
 logger = logging.getLogger(__name__)
@@ -238,9 +240,12 @@ def run_tps_optimization(
 
     best_metrics = {}
 
+    normalizer = FitnessNormalizer()
+    penalty = AdaptivePenalty()
+
     for gen in range(config.n_generations):
         population, best_metrics = tps_multi_generation(
-            population, origin, distance_matrix, config, veiculos
+            population, origin, distance_matrix, config, veiculos, normalizer, penalty
         )
 
     best_individual = population[0]

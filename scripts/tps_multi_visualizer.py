@@ -10,6 +10,9 @@ import matplotlib
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 
+from app.ga.tps_multi.tps_adaptative_penalty import AdaptivePenalty
+from app.ga.tps_multi.tps_fitness_normalizer import FitnessNormalizer
+
 # Configuração para rodar o Matplotlib sem interface gráfica
 matplotlib.use("Agg")
 
@@ -20,7 +23,7 @@ from app.ga.genetic_algorithm import get_csv_data
 from app.ga.model.insumo_data import InsumoData
 from app.ga.model.veiculo_data import VeiculoData
 from app.ga.tps_multi.tps_config import TPSConfig
-from app.ga.tps_multi.tps_engine import tps_multi_generation, fitness
+from app.ga.tps_multi.tps_engine import tps_multi_generation
 from app.ga.tps_multi.tps_population import generate_initial_population_delimiter
 from app.ga.distance_matrix import DistanceMatrix
 
@@ -49,14 +52,13 @@ CONFIG = TPSConfig()
 csv_path = os.path.join(os.path.dirname(__file__), "..", "data", "insumos.csv")
 deliveries_csv = get_csv_data(csv_path)
 
-ORIGIN_COORD = (-23.55050, -46.63331)
-origem_dict = {'id': 0, 'latitude': ORIGIN_COORD[0], 'longitude': ORIGIN_COORD[1], 'prioridade': 0, 'volume_m3': 0, 'peso_gr': 0}
+ORIGIN_COORD = (-23.5505, -46.6333)
 
-deliveries = [InsumoData(**origem_dict)]
+deliveries = []
 id_gen = itertools.count(start=1)
 for row in deliveries_csv:
-    if row['cidade'].lower() != 'sao_paulo':
-        continue
+    # if row['cidade'].lower() != 'sao_paulo':
+    #     continue
     deliveries.append(InsumoData(id=next(id_gen), latitude=float(row['latitude']), longitude=float(row['longitude']),
                                  prioridade=int(row['prioridade']), volume_m3=float(row['volume_m3']), peso_gr=float(row['peso_gr'])))
 
@@ -76,10 +78,9 @@ location_colors = [priority_to_color.get(d.prioridade, (128, 128, 128)) for d in
 
 def normalize_coordinates(locations, width, height, x_offset, node_radius):
     lats = [loc[0] for loc in locations]; lons = [loc[1] for loc in locations]
-    min_lat, max_lat = min(lats), max(lats); min_lon, max_lon = min(lons), max(lons)
-    avail_w, avail_h = width - x_offset - 2 * node_radius, height - 2 * node_radius
-    scale = min(avail_w / (max_lon - min_lon or 1), avail_h / (max_lat - min_lat or 1))
-    return {loc: (int((loc[1] - min_lon) * scale + x_offset + node_radius), int((max_lat - loc[0]) * scale + node_radius)) for loc in locations}
+    min_lat, max_lat, min_lon, max_lon = min(lats), max(lats), min(lons), max(lons)
+    scale = min((width - x_offset - 40) / (max_lon - min_lon or 1), (height - 40) / (max_lat - min_lat or 1))
+    return {loc: (int((loc[1] - min_lon) * scale + x_offset + 20), int((max_lat - loc[0]) * scale + 20)) for loc in locations}
 
 coord_to_norm = normalize_coordinates(all_locations, WIDTH, MAP_HEIGHT, SIDEBAR_W, NODE_RADIUS)
 origin_norm = coord_to_norm[all_locations[0]]
@@ -97,95 +98,95 @@ def split_giant_tour(ind):
 
 _font_cache = {}
 def _font(size=13, bold=False):
-    if (size, bold) not in _font_cache: _font_cache[(size, bold)] = pygame.font.SysFont("Arial", size, bold=bold)
-    return _font_cache[(size, bold)]
-
+    key = (size, bold)
+    if key not in _font_cache: _font_cache[key] = pygame.font.SysFont("Arial", size, bold=bold)
+    return _font_cache[key]
 
 def draw_impact_bar(surface, x, y, w, h, metrics):
-    """Desenha a barra visual de impacto das penalidades usando o dicionário de métricas."""
-    total = metrics.get('total', 0)
-    if total <= 1e-6: return y
-
-    # Proporções baseadas no dicionário de métricas
-    p_dist = (metrics.get('distancia_score', 0) / total)
-    p_prio = (metrics.get('prioridade_penalty', 0) / total)
-    p_cap = (metrics.get('capacidade_penalty', 0) / total)
-
-    pygame.draw.rect(surface, (180, 180, 180), (x, y, w, h))
-
+    """Exibe o impacto proporcional das penalidades no fitness total[cite: 52]."""
+    total = metrics.get('total', 1)
+    # Proporções baseadas nos pesos definidos no motor TPS
+    vals = [
+        (metrics.get('distancia_score', 0), BLUE),
+        (metrics.get('prioridade_penalty', 0), (220, 50, 50)),
+        (metrics.get('capacidade_penalty', 0), (50, 200, 50)),
+        (metrics.get('ociosidade_penalty', 0), (150, 150, 150)),
+        (metrics.get('balanceamento_penalty', 0), (100, 100, 255))
+    ]
     cur_x = x
-    if p_dist > 0:
-        pygame.draw.rect(surface, BLUE, (cur_x, y, int(w * p_dist), h))
-        cur_x += int(w * p_dist)
-    if p_prio > 0:
-        pygame.draw.rect(surface, (220, 50, 50), (cur_x, y, int(w * p_prio), h))
-        cur_x += int(w * p_prio)
-    if p_cap > 0:
-        pygame.draw.rect(surface, (50, 200, 50), (cur_x, y, int(w * p_cap), h))
-
-    legenda = f"D: {p_dist * 100:.0f}% | P: {p_prio * 100:.0f}% | C: {p_cap * 100:.0f}%"
-    surface.blit(_font(10).render(legenda, True, BLACK), (x, y + h + 2))
-    return y + h + 15
+    for val, color in vals:
+        if val > 0:
+            part_w = int((val / total) * w)
+            pygame.draw.rect(surface, color, (cur_x, y, part_w, h))
+            cur_x += part_w
+    return y + h + 20
 
 
-def draw_sidebar(surface, gen, metrics, mode, paused, gen_ms=0.0):
-    """Renderiza as informações textuais na lateral esquerda."""
+def draw_fleet_logistics(surface, x, y, population, vehicles):
+    """Lista detalhes de cada veículo: distância, volume, peso e ordem de prioridade[cite: 56, 60]."""
+    if not population: return y
+    best = population[0]
+    rota, quebras = best.get('rota', []), sorted(best.get('quebras', []))
+
+    routes, start = [], 0
+    for q in quebras:
+        routes.append(rota[start:q]);
+        start = q
+    routes.append(rota[start:])
+
+    surface.blit(_font(14, True).render("FROTA EM OPERAÇÃO:", True, BLACK), (x, y))
+    y += 20
+
+    for i, route in enumerate(routes):
+        if i >= len(vehicles): break
+        v = vehicles[i]
+        color = VEHICLE_COLORS[i % len(VEHICLE_COLORS)]
+
+        # Cálculos de carga e prioridades
+        peso_total = sum(d.peso_gr for d in route) / 1000  # converter para kg
+        vol_total = sum(d.volume_m3 for d in route)
+        prios = " > ".join(str(d.prioridade) for d in route)
+
+        txt = f"V{v.id}: {peso_total:.4f}kg | {vol_total:.4f}m³ | Prio: [{prios}]"
+        pygame.draw.circle(surface, color, (x + 5, y + 8), 5)
+        surface.blit(_font(12).render(txt, True, BLACK), (x + 15, y))
+        y += 16
+    return y
+
+
+def draw_sidebar(surface, gen, metrics, population, vehicles, history, gen_ms):
     pygame.draw.rect(surface, GREY_BG, (0, 0, SIDEBAR_W, HEIGHT))
+    y = 20
 
-    font_normal = _font(size=13)
-    font_bold = _font(size=14, bold=True)
-    font_small = _font(size=11)
-
-    y = 10
-    lh = 18
-
-    def text(txt, f=font_normal, color=BLACK):
-        nonlocal y
-        surface.blit(f.render(txt, True, color), (15, y))
-        y += lh
-
-    text("TPS Multi-Vehicle Visualizer", _font(16, bold=True), BLUE)
-    y += 5
-    text(f"Generation: {gen}")
-    text(f"Processing: {gen_ms:.1f} ms/gen")
+    # Telemetria [cite: 99]
+    surface.blit(_font(18, True).render("TPS Multi-Vehicle Visualizer", True, BLUE), (20, y));
+    y += 30
+    surface.blit(_font(14).render(f"Geração: {gen} | Proc: {gen_ms:.1f} ms/gen", True, BLACK), (20, y));
+    y += 25
 
     if metrics:
-        y += 10
-        text("DETAILED FITNESS PENALTIES:", font_bold, BLUE)
-
-        # Busca dados do dicionário de métricas (não mais do indivíduo limpo)
-        text(f"  Distance Score: {metrics.get('distancia_score', 0):.1f}")
-        text(f"  Priority Penalty: {metrics.get('prioridade_penalty', 0):.1f}")
-
-        cap_pen = metrics.get('capacidade_penalty', 0)
-        cap_color = (200, 0, 0) if cap_pen > 0 else (0, 120, 0)
-        text(f"  Capacity Penalty: {cap_pen:.1f}", font_normal, cap_color)
-
-        text(f"  Idle Penalty: {metrics.get('ociosidade_penalty', 0):.1f}")
-        text(f"  Balance Penalty: {metrics.get('balanceamento_penalty', 0):.1f}")
-
-        y += 4
-        text(f"  TOTAL SCORE: {metrics.get('total', 0):.2f}", font_bold, (200, 0, 0))
-
-        y = draw_impact_bar(surface, 15, y + 5, SIDEBAR_W - 30, 12, metrics)
+        surface.blit(_font(14, True).render("DETAILED SCORE (TELEMETRY):", True, BLUE), (20, y));
+        y += 20
+        fields = [
+            (f"• Distância: {metrics.get('distancia_score', 0):.1f}", BLACK),
+            (f"• Prioridade: {metrics.get('prioridade_penalty', 0):.1f}", (200, 50, 50)),
+            (f"• Capacidade: {metrics.get('capacidade_penalty', 0):.1f}", (0, 150, 0)),
+            (f"• Ociosidade: {metrics.get('ociosidade_penalty', 0):.1f}", (100, 100, 100)),
+            (f"• Balanceamento: {metrics.get('balanceamento_penalty', 0):.1f}", (50, 50, 200))
+        ]
+        for txt, color in fields:
+            surface.blit(_font(13).render(txt, True, color), (30, y));
+            y += 18
 
         y += 10
-        text("VEHICLE LOGISTICS:", font_bold, BLACK)
+        surface.blit(_font(16, True).render(f"TOTAL FITNESS: {metrics.get('total', 0):.2f}", True, (180, 0, 0)),
+                     (20, y));
+        y += 25
+        y = draw_impact_bar(surface, 20, y, SIDEBAR_W - 40, 15, metrics)
+        y = draw_fleet_logistics(surface, 20, y + 10, population, vehicles)
 
-        # Aqui usamos o raw_distance_km ou recalculamos para exibição
-        # Se você salvou no metrics, use de lá. Se não, o loop abaixo calcula via matrix:
-        dep_coord = (origem_dict['latitude'], origem_dict['longitude'])
-        # Nota: 'population[0]' deve ser passado ou acessado para as rotas
-        # Para este exemplo, assumimos que as rotas vêm do indivíduo 'best'
-
-    y_controls = HEIGHT - 80
-    y = y_controls
-    text("CONTROLS:", font_bold)
-    text("  P: Pause | S: Overlay | Q: Quit")
-    state_color = (200, 0, 0) if paused else (0, 150, 0)
-    text(f"STATUS: {'PAUSED' if paused else 'RUNNING'}", font_bold, state_color)
-
-    return y_controls
+    # Gráficos na parte inferior esquerda
+    draw_charts(surface, history, 10, HEIGHT - 280, SIDEBAR_W - 20, 260)
 
 def draw_route(surface, route, color):
     if not route: return
@@ -200,123 +201,102 @@ def draw_priority_bar(surface, route, x, y, box_w, bar_h):
         pygame.draw.rect(surface, color, (int(x + i * box_w), y, max(1, int(box_w)), bar_h))
 
 
-def _render_fig_to_surface(fig):
+def draw_charts(surface, history, x, y, w, h):
+    """Gráficos de convergência de fitness na parte inferior esquerda[cite: 99]."""
+    if len(history) < 2: return
+    plt.close('all')
+    fig, ax = plt.subplots(figsize=(w / 100, h / 100), dpi=100)
+    fig.patch.set_facecolor('#F5F5F5')
+
+    gens = range(len(history))
+    # Inclui todas as métricas no gráfico conforme solicitado
+    ax.plot(gens, [h[0] for h in history], color='blue', label='Distância')
+    ax.plot(gens, [h[1] for h in history], color='red', label='Prioridade')
+    ax.plot(gens, [h[2] for h in history], color='green', label='Capacidade')
+    ax.plot(gens, [h[3] for h in history], color='orange', label='Ociosidade')
+    ax.plot(gens, [h[4] for h in history], color='yellow', label='Balanceamento')
+
+
+    ax.set_title("Convergência de Fitness", fontsize=10)
+    ax.legend(prop={'size': 6}, loc='upper right', ncol=2)
+
     canvas = FigureCanvasAgg(fig)
     canvas.draw()
-    raw_data = canvas.get_renderer().tostring_argb()
-    size = canvas.get_width_height()
-    surf = pygame.image.fromstring(raw_data, size, "ARGB")
-    plt.close(fig)
-    return surf
+    surf = pygame.image.fromstring(canvas.get_renderer().tostring_argb(), canvas.get_width_height(), "ARGB")
+    surface.blit(surf, (x, y))
 
 
-def draw_charts(surface, history, x_pos, y_pos, w, h):
-    if not history or len(history) < 2: return
-    plt.close('all')
-    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(w / 100, h / 100), dpi=100)
-    fig.patch.set_facecolor('#F0F0F0')
-
-    gens = list(range(len(history)))
-    ax1.plot(gens, [p[0] for p in history], color='#0050DC', linewidth=2)
-    ax1.set_ylabel("Score Dist", fontsize=8)
-    ax2.plot(gens, [p[1] for p in history], color='#F54405', linewidth=2)
-    ax2.set_ylabel("Pen. Prio", fontsize=8)
-
-    plt.tight_layout()
-    chart_surf = _render_fig_to_surface(fig)
-    surface.blit(chart_surf, (x_pos, y_pos))
-
-def draw_frame(surface, gen, population, metrics, mode, paused, history, gen_ms):
+def draw_frame(surface, gen, population, metrics, history, gen_ms):
     surface.fill(WHITE)
-    best = population[0] if population else None
+    draw_sidebar(surface, gen, metrics, population, vehicles, history, gen_ms)
+    # draw_charts(surface, history, 10, 480, SIDEBAR_W - 20, 250)
 
-    # Desenha sidebar passando as métricas separadas
-    draw_sidebar(surface, gen, metrics, mode, paused, gen_ms)
-    draw_charts(surface, history, 0, 580, SIDEBAR_W, 220)
+    # Mapa Dinâmico: Rotas coloridas
+    if population:
+        best = population[0]
+        rota, quebras = best.get('rota', []), sorted(best.get('quebras', []))
+        routes, start = [], 0
+        for q in quebras:
+            routes.append(rota[start:q]);
+            start = q
+        routes.append(rota[start:])
 
-    if best:
-        routes = split_giant_tour(best)
         for i, r in enumerate(routes):
             color = VEHICLE_COLORS[i % len(VEHICLE_COLORS)]
-            # draw_route usa a rota limpa
             pts = [coord_to_norm[(s.latitude, s.longitude)] for s in r]
             if pts:
-                pygame.draw.line(surface, color, origin_norm, pts[0], 2)
+                pygame.draw.line(surface, color, coord_to_norm[(ORIGIN_COORD[0], ORIGIN_COORD[1])],
+                                 pts[0], 2)
                 if len(pts) > 1: pygame.draw.lines(surface, color, False, pts, 2)
-                pygame.draw.line(surface, color, pts[-1], origin_norm, 2)
+                pygame.draw.line(surface, color, pts[-1],
+                                 coord_to_norm[(ORIGIN_COORD[0], ORIGIN_COORD[1])], 2)
 
-    # Nós de entrega e depósito
-    for norm, color in zip(delivery_norm, location_colors):
-        pygame.draw.circle(surface, color, norm, NODE_RADIUS)
-    pygame.draw.circle(surface, BLUE, origin_norm, NODE_RADIUS + 3)
+    # Desenhar Pontos
+    for d in deliveries:
+        pygame.draw.circle(surface, BLACK, coord_to_norm[(d.latitude, d.longitude)], 3)
+    pygame.draw.circle(surface, BLUE, coord_to_norm[(ORIGIN_COORD[0], ORIGIN_COORD[1])], 6)
 
     pygame.display.flip()
 
-# ── Selection modes ──────────────────────────────────────────────────────────
-MODE_SHORTEST = 0
-MODE_PRIORITY = 1
-MODE_BALANCED = 2
-MODE_CUSTOM = 3
-MODE_LABELS = {
-    MODE_SHORTEST: "Shortest Distance",
-    MODE_PRIORITY: "Lowest Priority Penalty",
-    MODE_BALANCED: "Most Balanced",
-    MODE_CUSTOM: "Custom (click)",
-}
 
 # ── Loop Principal ────────────────────────────────────────────────────────────
 pygame.init()
 screen = pygame.display.set_mode((WIDTH, HEIGHT))
-pygame.display.set_caption("TPS Multi Visualizer")
+pygame.display.set_caption("TPS Multi-Vehicle Visualizer")
 clock = pygame.time.Clock()
 
 print("Generating initial population...")
-population = generate_initial_population_delimiter(deliveries[1:], vehicles, distance_matrix, CONFIG)
+population = generate_initial_population_delimiter(deliveries, vehicles, distance_matrix, CONFIG)
 
-gen = 0
-gen_ms = 0.0
-mode = MODE_SHORTEST
-paused = False      # ALTERADO: Inicia como False para rodar automaticamente
-show_second = True
-should_redraw = True
-history_unified = []
-best_metrics = {}
+gen, history, running = 0, [], True
 
-running = True
+normalizer = FitnessNormalizer()
+penalty = AdaptivePenalty()
+
 while running:
+    gen_ms = 0
     for event in pygame.event.get():
         if event.type == pygame.QUIT: running = False
-        if event.type == pygame.KEYDOWN and event.key == pygame.K_p:
-            paused = not paused
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_p: pass  # Lógica de pausa se necessário
 
-    step = (not paused) or pygame.key.get_pressed()[pygame.K_RIGHT]
+    # Evolução contínua (removido status running da UI conforme pedido)
+    t0 = time.perf_counter()
+    population, best_metrics = tps_multi_generation(population, ORIGIN_COORD, distance_matrix, CONFIG, vehicles,
+                      normalizer, penalty)
+    gen_ms = (time.perf_counter() - t0) * 1000
+    gen += 1
 
-    if step:
-        t0 = time.perf_counter()
-
-        # O Motor agora devolve a população LIMPA e o dicionário de MÉTRICAS do melhor
-        population, best_metrics = tps_multi_generation(population, origin, distance_matrix, CONFIG, vehicles)
-
-        gen_ms = (time.perf_counter() - t0) * 1000
-        gen += 1
-
-        if population and best_metrics:
-            history_unified.append((
-                best_metrics.get('distancia_score', 0),
-                best_metrics.get('prioridade_penalty', 0)
-            ))
-
+    # Histórico para os gráficos de convergência
+    history.append((
+        best_metrics.get('distancia_score', 0),
+        best_metrics.get('prioridade_penalty', 0),
+        best_metrics.get('capacidade_penalty', 0),
+        best_metrics.get('ociosidade_penalty', 0),
+        best_metrics.get('balanceamento_penalty', 0)
+    ))
+    if len(history) > 100: history.pop(0)
     # Desenha o frame usando as variáveis separadas
-    draw_frame(
-        screen,
-        gen,
-        population,  # Rotas limpas
-        best_metrics,  # Dados de fitness
-        mode,
-        paused,
-        history_unified,
-        gen_ms
-    )
+    draw_frame(screen, gen, population, best_metrics, history, gen_ms)
 
     clock.tick(FPS)
 
