@@ -28,6 +28,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from itertools import product
 from typing import Sequence
+from functools import lru_cache
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
@@ -239,37 +240,53 @@ NSGA_OPERATOR_PROFILES = [
 
 # ── Data loading ──────────────────────────────────────────────────────────────
 
-def load_insumos(city: str) -> list[InsumoData]:
+@lru_cache(maxsize=1)
+def load_all_insumos_raw() -> tuple:
     csv_path = os.path.join(os.path.dirname(__file__), "..", "data", "insumos.csv")
     with open(csv_path, newline="", encoding="utf-8") as f:
-        rows = [r for r in csv.DictReader(f) if r.get("cidade", "").strip().lower() == city]
+        return tuple(csv.DictReader(f))
+
+
+@lru_cache(maxsize=None)
+def load_insumos(city: str) -> list[InsumoData]:
+    rows = load_all_insumos_raw()
+    city_l = city.lower()
+
+    filtered = [r for r in rows if r["cidade"].strip().lower() == city_l]
+
     return [
         InsumoData(
-            id=idx + 1,
+            id=i + 1,
             latitude=float(r["latitude"]),
             longitude=float(r["longitude"]),
             prioridade=int(r["prioridade"]),
-            volume_m3=float(r.get("volume_m3") or 0),
-            peso_gr=float(r.get("peso_gr") or 0),
+            volume_m3=float(r["volume_m3"] or 0),
+            peso_gr=float(r["peso_gr"] or 0),
         )
-        for idx, r in enumerate(rows)
+        for i, r in enumerate(filtered)
     ]
 
 
-def load_vehicles(n: int) -> list[VeiculoData]:
+@lru_cache(maxsize=1)
+def load_all_vehicles_raw() -> tuple:
     csv_path = os.path.join(os.path.dirname(__file__), "..", "data", "vehicles.csv")
     with open(csv_path, newline="", encoding="utf-8") as f:
-        all_v = [
-            VeiculoData(
-                id=int(r["id"]),
-                capacidade_kg=float(r["capacidade_kg"]),
-                volume_m3=float(r["volume_m3"]),
-                custo_por_km=float(r.get("custo_por_km") or 1.0),
-                velocidade_media_kmh=float(r.get("velocidade_media_kmh") or 60.0),
-            )
-            for r in csv.DictReader(f)
-        ]
-    return all_v[:n]
+        return tuple(csv.DictReader(f))
+
+
+@lru_cache(maxsize=None)
+def load_vehicles(n: int) -> list[VeiculoData]:
+    rows = load_all_vehicles_raw()
+    return [
+        VeiculoData(
+            id=int(r["id"]),
+            capacidade_kg=float(r["capacidade_kg"]),
+            volume_m3=float(r["volume_m3"]),
+            custo_por_km=float(r.get("custo_por_km") or 1.0),
+            velocidade_media_kmh=float(r.get("velocidade_media_kmh") or 60.0),
+        )
+        for r in rows[:n]
+    ]
 
 
 def trim_to_fleet_capacity(
@@ -312,12 +329,11 @@ def trim_to_fleet_capacity(
 def extract_metrics(
         solucao: SolucaoResult,
         insumo_map: dict[int, InsumoData],
-        veiculos: list[VeiculoData],
+        veiculo_map: dict[int, VeiculoData],
         origin: tuple[float, float],
         distance_matrix: DistanceMatrix,
 ) -> dict:
     """Compute post-hoc metrics from a SolucaoResult (no DB needed)."""
-    veiculo_map = {v.id: v for v in veiculos}
     total_cost = 0.0
     max_travel_min = 0.0
     p1_arrivals: list[float] = []
@@ -378,18 +394,28 @@ class RunSpec:
     insumos: list[InsumoData]
     veiculos: list[VeiculoData]
 
+_distance_matrix_cache = {}
+
+def get_distance_matrix(city, insumos):
+    key = (city, tuple((i.latitude, i.longitude) for i in insumos))
+    if key not in _distance_matrix_cache:
+        origin = ORIGINS[city]
+        coords = [origin] + [(i.latitude, i.longitude) for i in insumos]
+        _distance_matrix_cache[key] = DistanceMatrix(coords, coordinate_type="gps")
+    return _distance_matrix_cache[key]
 
 def execute_run(spec: RunSpec) -> list[dict]:
     """Execute one algorithm run and return a list of result row dicts (one per solution)."""
+    random.seed(os.getpid() + spec.run_id)
     origin = ORIGINS[spec.city]
     insumos = spec.insumos
     veiculos = spec.veiculos
     n_stops = len(insumos)
     insumo_map = {i.id: i for i in insumos}
+    veiculo_map = {v.id: v for v in veiculos}
 
     # Pre-build distance matrix for metric extraction
-    all_coords = [origin] + [(i.latitude, i.longitude) for i in insumos]
-    dm = DistanceMatrix(all_coords, coordinate_type="gps")
+    dm = get_distance_matrix(spec.city, insumos)
 
     if spec.algorithm == "nsga2":
         p = spec.operator_profile
@@ -432,8 +458,11 @@ def execute_run(spec: RunSpec) -> list[dict]:
         wall = time.perf_counter() - t0
 
     rows: list[dict] = []
+
+    best_row = None
+    best_distance = float("inf")
     for sol in solutions:
-        metrics = extract_metrics(sol, insumo_map, veiculos, origin, dm)
+        metrics = extract_metrics(sol, insumo_map, veiculo_map, origin, dm)
 
         profile = spec.operator_profile
 
@@ -520,23 +549,37 @@ class PauseController:
 class IncrementalCSVWriter:
     """Append rows one at a time, flushing after each write."""
 
-    def __init__(self, path: str, columns: list[str]):
-        self._lock = threading.Lock()
+    def __init__(self, path: str, columns: list[str], buffer_size: int = 10):
         self._path = path
         self._columns = columns
-        self._fp = open(path, "w", newline="")
+        self._buffer_size = buffer_size
+        self._buffer: list[dict] = []
+        self._lock = threading.Lock()
+
+        self._fp = open(path, "w", newline="", encoding="utf-8")
         self._writer = csv.DictWriter(self._fp, fieldnames=columns)
         self._writer.writeheader()
-        self._fp.flush()
 
     def write_rows(self, rows: Sequence[dict]) -> None:
+        if not rows:
+            return
         with self._lock:
-            for row in rows:
-                self._writer.writerow(row)
-            self._fp.flush()
+            self._buffer.extend(rows)
+            if len(self._buffer) >= self._buffer_size:
+                self._flush_locked()
+
+    def _flush_locked(self) -> None:
+        for row in self._buffer:
+            self._writer.writerow(row)
+        self._fp.flush()
+        os.fsync(self._fp.fileno())  # garante escrita física
+        self._buffer.clear()
 
     def close(self) -> None:
-        self._fp.close()
+        with self._lock:
+            if self._buffer:
+                self._flush_locked()
+            self._fp.close()
 
 
 # ── Main ──────────────────────────────────────────────────────────────────────
