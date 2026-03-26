@@ -8,7 +8,7 @@ from app.api.routes.deliveries import _origin_for_city
 class TestDeliveriesOriginCity(unittest.TestCase):
     def test_origin_for_city_returns_expected_coordinates(self) -> None:
         self.assertEqual(_origin_for_city("sao_paulo"), (-23.5505, -46.6333))
-        self.assertEqual(_origin_for_city("florianopolis"), (-27.5949, -48.5482))
+        self.assertEqual(_origin_for_city("florianopolis"), (-27.6002, -48.5430))
         self.assertEqual(_origin_for_city("blumenau"), (-26.9155, -49.0709))
         self.assertEqual(_origin_for_city("curitiba"), (-25.4290, -49.2671))
 

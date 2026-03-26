@@ -68,9 +68,9 @@ BAR_SPACING = 18
 BAR_BOTTOM_PAD = 6
 
 # ── GA parameters ────────────────────────────────────────────────────────────
-ORIGIN_CITY = "sao_paulo"
-# ORIGIN_COORD = (-27.6002, -48.5430) # Florianópolis
-ORIGIN_COORD = None # None to use the first row of the CSV
+ORIGIN_CITY = "florianopolis"
+ORIGIN_COORD = (-27.6002, -48.5430) # Florianópolis
+# ORIGIN_COORD = None # None to use the first row of the CSV
 N_VEHICLES = 6
 BAR_AREA_H = BAR_SPACING * N_VEHICLES + BAR_BOTTOM_PAD
 MAP_HEIGHT = HEIGHT - BAR_AREA_H
