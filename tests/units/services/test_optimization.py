@@ -5,7 +5,7 @@ from app.ga.model.veiculo_data import VeiculoData
 from app.ga.nsga2.config import NSGA2Config
 from app.ga.nsga2.individual import Individual
 from app.ga.individual import Stop
-from app.services.optimization import _collect_nsga2_archetype_pairs, run_nsga2_optimization
+from app.services.optimization import collect_nsga2_archetype_pairs, run_nsga2_optimization
 
 
 @pytest.fixture
@@ -29,7 +29,7 @@ def test_collect_nsga2_archetype_pairs_labelling():
     ind_bal.total_priority_penalty = 50
 
     unique = [ind_dist, ind_prio, ind_bal]
-    tags = {lab for _, lab in _collect_nsga2_archetype_pairs(unique, balance_metric="sum_normalized")}
+    tags = {lab for _, lab in collect_nsga2_archetype_pairs(unique, balance_metric="sum_normalized")}
 
     assert tags == {"distancia", "prioridade", "equilibrada"}
 
@@ -87,7 +87,7 @@ def test_collect_archetype_pairs_orders_labels():
     ind_bal.total_distance = 55.0
     ind_bal.total_priority_penalty = 55.0
     unique = [ind_dist, ind_prio, ind_bal]
-    pairs = _collect_nsga2_archetype_pairs(unique, balance_metric="sum_normalized")
+    pairs = collect_nsga2_archetype_pairs(unique, balance_metric="sum_normalized")
     assert [p[1] for p in pairs] == ["distancia", "prioridade", "equilibrada"]
 
 

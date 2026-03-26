@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import csv
 import logging
+import math
 import os
 import random
 import sys
@@ -29,16 +30,30 @@ from datetime import datetime
 from itertools import product
 from typing import Sequence
 from functools import lru_cache
+from uuid import uuid4
+
+from app.ga.tps_multi.tps_adaptative_penalty import AdaptivePenalty
+from app.ga.tps_multi.tps_fitness_normalizer import FitnessNormalizer
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from app.ga.distance_matrix import DistanceMatrix
+from app.ga.fitness import calculate_distance, weighted_inversion_penalty
 from app.ga.model.insumo_data import InsumoData
+from app.ga.model.parada_result import ParadaResult
+from app.ga.model.roteiro_result import RoteiroResult
 from app.ga.model.veiculo_data import VeiculoData
 from app.ga.model.solucao_result import SolucaoResult
 from app.ga.nsga2.config import NSGA2Config
+from app.ga.nsga2.sorting import fast_non_dominated_sort
 from app.ga.tps_multi.tps_config import TPSConfig
-from app.services.optimization import run_nsga2_optimization, run_tps_optimization
+from app.ga.tps_multi.tps_engine import split_routes, tps_multi_generation
+from app.services.optimization import (
+    collect_nsga2_archetype_pairs,
+    init_nsga2_population,
+    init_tps_population,
+)
+from app.ga.nsga2 import nsga2_generation
 from app.services.solution_metrics import (
     p1_solution_percentiles,
     route_cost_and_time,
@@ -56,11 +71,9 @@ ORIGINS: dict[str, tuple[float, float]] = {
 
 CITIES = ["sao_paulo", "florianopolis"]
 FLEET_SIZES = [3, 6, 10]
-BUDGETS: list[tuple[int, int]] = [  # (population_size, n_generations)
-    (150, 300),
-    (250, 600),
-    (400, 1000),
-]
+N_GENERATIONS = 1000
+CHECKPOINT_INTERVAL = 100
+POPULATION_SIZES = [150, 250, 400]
 
 CAPACITY_HEADROOM = 0.05  # trim supplies to 95% of fleet capacity
 
@@ -386,8 +399,7 @@ class RunSpec:
     city: str
     n_vehicles: int
     population_size: int
-    n_generations: int
-    run_id: int
+    run_id: str
     operator_profile: dict
     population_strategy: str
     # Pre-computed and trimmed; embedded so the spec is self-contained and picklable
@@ -404,9 +416,143 @@ def get_distance_matrix(city, insumos):
         _distance_matrix_cache[key] = DistanceMatrix(coords, coordinate_type="gps")
     return _distance_matrix_cache[key]
 
+def _nsga2_solutions_from_population(
+    population,
+    *,
+    origin: tuple[float, float],
+    distance_matrix: DistanceMatrix,
+    veiculos: list[VeiculoData],
+    balance_metric,
+) -> list[SolucaoResult]:
+    fronts = fast_non_dominated_sort(population)
+    front_0 = fronts[0] if fronts else []
+    front_0.sort(key=lambda ind: ind.total_distance)
+
+    seen: set[tuple] = set()
+    unique = []
+    for ind in front_0:
+        key = tuple(g.id if hasattr(g, "id") else f"SEP{g.index}" for g in ind.chromosome)
+        if key not in seen:
+            seen.add(key)
+            unique.append(ind)
+
+    archetype_pairs = collect_nsga2_archetype_pairs(unique, balance_metric=balance_metric)
+    results: list[SolucaoResult] = []
+
+    veiculo_ids = [v.id for v in veiculos]
+
+    for ranking, (individual, objetivo_destaque) in enumerate(archetype_pairs, start=1):
+        routes = individual.decode_routes()
+        roteiros: list[RoteiroResult] = []
+
+        for vehicle_idx, route in enumerate(routes):
+            vid = veiculo_ids[vehicle_idx] if vehicle_idx < len(veiculo_ids) else vehicle_idx
+
+            if not route:
+                roteiros.append(
+                    RoteiroResult(
+                        veiculo_id=vid,
+                        distancia_total_m=0.0,
+                        prioridade_penalty=0.0,
+                        paradas=[],
+                    )
+                )
+                continue
+
+            route_coords = [s.coord for s in route]
+            dist = calculate_distance(route_coords, origin, distance_matrix=distance_matrix)
+            penalty = weighted_inversion_penalty([s.priority for s in route])
+
+            paradas = [
+                ParadaResult(insumo_id=stop.id, sequencia=order)
+                for order, stop in enumerate(route, start=1)
+            ]
+            roteiros.append(
+                RoteiroResult(
+                    veiculo_id=vid,
+                    distancia_total_m=round(dist, 2),
+                    prioridade_penalty=round(penalty, 4),
+                    paradas=paradas,
+                )
+            )
+
+        results.append(
+            SolucaoResult(
+                fitness_distancia=round(individual.total_distance, 2),
+                fitness_prioridade=individual.total_priority_penalty,
+                ranking=ranking,
+                objetivo_destaque=objetivo_destaque,
+                roteiros=roteiros,
+            )
+        )
+
+    return results
+
+
+def _tps_solution_from_population(
+    population,
+    *,
+    origin: tuple[float, float],
+    distance_matrix: DistanceMatrix,
+    veiculos: list[VeiculoData],
+    best_metrics: dict,
+) -> SolucaoResult:
+    best_individual = population[0]
+    routes = split_routes(best_individual)
+
+    roteiros: list[RoteiroResult] = []
+    total_distancia_operacao = 0.0
+    for vehicle_idx, route in enumerate(routes):
+        veiculo_obj = veiculos[vehicle_idx] if vehicle_idx < len(veiculos) else None
+        vid = veiculo_obj.id if veiculo_obj else vehicle_idx
+
+        if not route:
+            roteiros.append(
+                RoteiroResult(
+                    veiculo_id=vid,
+                    distancia_total_m=0.0,
+                    prioridade_penalty=0.0,
+                    paradas=[],
+                )
+            )
+            continue
+
+        path_coords = [(s.latitude, s.longitude) for s in route]
+        dist_m = calculate_distance(
+            path=path_coords,
+            origin=origin,
+            distance_matrix=distance_matrix,
+        )
+        total_distancia_operacao += dist_m
+
+        priorities_list = [int(s.prioridade) for s in route]
+        penalty = weighted_inversion_penalty(priorities_list)
+
+        paradas = [
+            ParadaResult(insumo_id=stop.id, sequencia=order)
+            for order, stop in enumerate(route, start=1)
+        ]
+        roteiros.append(
+            RoteiroResult(
+                veiculo_id=vid,
+                distancia_total_m=round(dist_m, 2),
+                prioridade_penalty=round(penalty, 4),
+                paradas=paradas,
+            )
+        )
+
+    return SolucaoResult(
+        fitness_distancia=round(total_distancia_operacao, 2),
+        fitness_prioridade=round(best_metrics.get("prioridade_penalty", 0.0), 4),
+        ranking=4,
+        objetivo_destaque="tsp",
+        roteiros=roteiros,
+    )
+
+
 def execute_run(spec: RunSpec) -> list[dict]:
-    """Execute one algorithm run and return a list of result row dicts (one per solution)."""
-    random.seed(os.getpid() + spec.run_id)
+    """Execute one algorithm run and return a list of result row dicts (checkpoint snapshots)."""
+    random.seed(f"{os.getpid()}-{spec.run_id}")
     origin = ORIGINS[spec.city]
     insumos = spec.insumos
     veiculos = spec.veiculos
@@ -414,28 +560,74 @@ def execute_run(spec: RunSpec) -> list[dict]:
     insumo_map = {i.id: i for i in insumos}
     veiculo_map = {v.id: v for v in veiculos}
 
-    # Pre-build distance matrix for metric extraction
-    dm = get_distance_matrix(spec.city, insumos)
+    dm_metrics = get_distance_matrix(spec.city, insumos)
+    profile = spec.operator_profile
+
+    def _row_from_solution(sol: SolucaoResult, *, gen_completed: int, wall_s: float) -> dict:
+        metrics = extract_metrics(sol, insumo_map, veiculo_map, origin, dm_metrics)
+        return {
+            "algorithm": spec.algorithm,
+            "city": spec.city,
+            "n_stops": n_stops,
+            "n_vehicles": spec.n_vehicles,
+            "population_size": spec.population_size,
+            "n_generations": gen_completed,
+            "run_id": spec.run_id,
+            "wall_time_s": round(wall_s, 3),
+            "fitness_distancia": sol.fitness_distancia,
+            "fitness_prioridade": sol.fitness_prioridade,
+            "objetivo_destaque": sol.objetivo_destaque,
+            "population_strategy": spec.population_strategy,
+            "operator_profile": profile["name"],
+            "mutation_probability": profile.get("mutation_probability"),
+            "two_opt_cadence": profile.get("two_opt_cadence"),
+            "two_opt_n_individuals": profile.get("two_opt_n_individuals"),
+            "hybrid_ox_prob": profile.get("hybrid_ox_prob"),
+            "hybrid_cluster_prob": profile.get("hybrid_cluster_prob"),
+            "hybrid_bri_prob": profile.get("hybrid_bri_prob"),
+            "two_opt_enabled": profile.get("two_opt_enabled"),
+            "selection_method": profile.get("selection_method"),
+            "crossover_method": profile.get("crossover_method"),
+            "mutation_method": profile.get("mutation_method"),
+            **metrics,
+        }
+
+    rows: list[dict] = []
+
+    t0 = time.perf_counter()
 
     if spec.algorithm == "nsga2":
         p = spec.operator_profile
         config = NSGA2Config(
             population_size=spec.population_size,
-            n_generations=spec.n_generations,
-            population_strategy=spec.population_strategy,  # NOVO
+            n_generations=N_GENERATIONS,
+            population_strategy=spec.population_strategy,
             mutation_probability=p["mutation_probability"],
             two_opt_enabled=p["two_opt_enabled"],
             two_opt_cadence=p["two_opt_cadence"] or 1,
             two_opt_n_individuals=p["two_opt_n_individuals"] or 0,
         )
-        t0 = time.perf_counter()
-        solutions = run_nsga2_optimization(insumos, veiculos, origin, config)
-        wall = time.perf_counter() - t0
+        population, dm_nsga = init_nsga2_population(insumos, veiculos, origin, config)
+
+        for gen in range(N_GENERATIONS):
+            population = nsga2_generation(population, origin, dm_nsga, config, gen, veiculos)
+            gen_completed = gen + 1
+            if gen_completed % CHECKPOINT_INTERVAL == 0:
+                wall_s = time.perf_counter() - t0
+                solutions = _nsga2_solutions_from_population(
+                    population,
+                    origin=origin,
+                    distance_matrix=dm_nsga,
+                    veiculos=veiculos,
+                    balance_metric=config.balance_metric,
+                )
+                for sol in solutions:
+                    rows.append(_row_from_solution(sol, gen_completed=gen_completed, wall_s=wall_s))
     else:
         p = spec.operator_profile
         config = TPSConfig(
             population_size=spec.population_size,
-            n_generations=spec.n_generations,
+            n_generations=N_GENERATIONS,
             population_strategy=spec.population_strategy,
 
             selection_method=p.get("selection_method", "hybrid"),
@@ -453,45 +645,35 @@ def execute_run(spec: RunSpec) -> list[dict]:
             hybrid_mutation_relocation=p.get("hybrid_mutation_relocation", 0.25),
             hybrid_mutation_delimiter=p.get("hybrid_mutation_delimiter", 0.25),
         )
-        t0 = time.perf_counter()
-        solutions = run_tps_optimization(insumos, veiculos, origin, config)
-        wall = time.perf_counter() - t0
 
-    rows: list[dict] = []
+        population, dm_tps = init_tps_population(insumos, veiculos, origin, config)
+        normalizer = FitnessNormalizer()
+        penalty = AdaptivePenalty()
+        best_metrics: dict = {}
 
-    best_row = None
-    best_distance = float("inf")
-    for sol in solutions:
-        metrics = extract_metrics(sol, insumo_map, veiculo_map, origin, dm)
+        for gen in range(N_GENERATIONS):
+            population, best_metrics = tps_multi_generation(
+                population,
+                origin,
+                dm_tps,
+                gen,
+                config,
+                veiculos,
+                normalizer,
+                penalty,
+            )
+            gen_completed = gen + 1
+            if gen_completed % CHECKPOINT_INTERVAL == 0:
+                wall_s = time.perf_counter() - t0
+                sol = _tps_solution_from_population(
+                    population,
+                    origin=origin,
+                    distance_matrix=dm_tps,
+                    veiculos=veiculos,
+                    best_metrics=best_metrics,
+                )
+                rows.append(_row_from_solution(sol, gen_completed=gen_completed, wall_s=wall_s))
 
-        profile = spec.operator_profile
-
-        rows.append({
-            "algorithm": spec.algorithm,
-            "city": spec.city,
-            "n_stops": n_stops,
-            "n_vehicles": spec.n_vehicles,
-            "population_size": spec.population_size,
-            "n_generations": spec.n_generations,
-            "run_id": spec.run_id,
-            "wall_time_s": round(wall, 3),
-            "fitness_distancia": sol.fitness_distancia,
-            "fitness_prioridade": sol.fitness_prioridade,
-            "objetivo_destaque": sol.objetivo_destaque,
-            "population_strategy": spec.population_strategy,
-            "operator_profile": profile["name"],
-            "mutation_probability": profile.get("mutation_probability"),
-            "two_opt_cadence": profile.get("two_opt_cadence"),
-            "two_opt_n_individuals": profile.get("two_opt_n_individuals"),
-            "hybrid_ox_prob": profile.get("hybrid_ox_prob"),
-            "hybrid_cluster_prob": profile.get("hybrid_cluster_prob"),
-            "hybrid_bri_prob": profile.get("hybrid_bri_prob"),
-            "two_opt_enabled": profile.get("two_opt_enabled"),
-            "selection_method": profile.get("selection_method"),
-            "crossover_method": profile.get("crossover_method"),
-            "mutation_method": profile.get("mutation_method"),
-            **metrics,
-        })
     return rows
 
 
@@ -620,10 +802,11 @@ def preload_scenario_data() -> dict[tuple[str, int], ScenarioData]:
 def build_run_specs(n_runs: int, scenario_data: dict[tuple[str, int], ScenarioData]) -> list[RunSpec]:
     specs: list[RunSpec] = []
 
-    for city, n_veh, (pop, gen) in product(CITIES, FLEET_SIZES, BUDGETS):
+    for city, n_veh, pop in product(CITIES, FLEET_SIZES, POPULATION_SIZES):
         sd = scenario_data[(city, n_veh)]
 
-        for run_id in range(n_runs):
+        for _ in range(n_runs):
+            run_id = uuid4().hex[:12]
 
             # ================= TPS =================
             for strat in TPS_POPULATION_STRATEGIES:
@@ -633,7 +816,6 @@ def build_run_specs(n_runs: int, scenario_data: dict[tuple[str, int], ScenarioDa
                         city=city,
                         n_vehicles=n_veh,
                         population_size=pop,
-                        n_generations=gen,
                         run_id=run_id,
                         operator_profile=profile,
                         population_strategy=strat,  # NOVO
@@ -649,7 +831,6 @@ def build_run_specs(n_runs: int, scenario_data: dict[tuple[str, int], ScenarioDa
                         city=city,
                         n_vehicles=n_veh,
                         population_size=pop,
-                        n_generations=gen,
                         run_id=run_id,
                         operator_profile=profile,
                         population_strategy=strat,  # NOVO
@@ -681,17 +862,17 @@ def print_scenario_list(
         f"{'n_stops':<{stops_col_w}}  {'pop':>6} {'gen':>6}  {'runs':>5}"
     )
     sep = "  " + "-" * (len(header) - 2)
-    n_unique = len(CITIES) * len(FLEET_SIZES) * len(BUDGETS) * 2  # 2 algos
+    n_unique = len(CITIES) * len(FLEET_SIZES) * len(POPULATION_SIZES) * 2  # 2 algos
     print(f"\nScenarios to run ({n_unique} unique × {n_runs} runs each = {total_specs} total):")
     print(sep)
     print(header)
     print(sep)
-    for city, n_veh, (pop, gen) in product(CITIES, FLEET_SIZES, BUDGETS):
+    for city, n_veh, pop in product(CITIES, FLEET_SIZES, POPULATION_SIZES):
         label = stops_labels[(city, n_veh)]
         for algo in ("nsga2", "tps"):
             print(
                 f"  {algo:<10} {city:<14} {n_veh:>10}  "
-                f"{label:<{stops_col_w}}  {pop:>6} {gen:>6}  {n_runs:>5}"
+                f"{label:<{stops_col_w}}  {pop:>6} {N_GENERATIONS:>6}  {n_runs:>5}"
             )
     print(sep)
     print()
@@ -734,7 +915,8 @@ def main() -> None:
 
     try:
         if args.parallel:
-            n_workers = os.cpu_count() or 1
+            n_workers = math.ceil((os.cpu_count() or 1) * 0.5)
+            logger.info("Using %d workers", n_workers)
             with ProcessPoolExecutor(max_workers=n_workers) as pool:
                 remaining = list(specs)
                 in_flight: dict = {}
@@ -750,10 +932,10 @@ def main() -> None:
                             rows = future.result()
                             writer.write_rows(rows)
                             done_ref[0] += 1
-                            logger.info("[%d/%d] %s %s nv=%d pop=%d gen=%d run=%d → %d solutions",
+                            logger.info("[%d/%d] %s %s nv=%d pop=%d gens=%d run_id=%s → %d rows",
                                         done_ref[0], total, spec.algorithm, spec.city,
                                         spec.n_vehicles, spec.population_size,
-                                        spec.n_generations, spec.run_id, len(rows))
+                                        N_GENERATIONS, spec.run_id, len(rows))
                         except Exception:
                             done_ref[0] += 1
                             logger.exception("Run failed: %s", spec)
@@ -790,10 +972,10 @@ def main() -> None:
                     rows = execute_run(spec)
                     writer.write_rows(rows)
                     done += 1
-                    logger.info("[%d/%d] %s %s nv=%d pop=%d gen=%d run=%d → %d solutions",
+                    logger.info("[%d/%d] %s %s nv=%d pop=%d gens=%d run_id=%s → %d rows",
                                 done, total, spec.algorithm, spec.city,
                                 spec.n_vehicles, spec.population_size,
-                                spec.n_generations, spec.run_id, len(rows))
+                                N_GENERATIONS, spec.run_id, len(rows))
                 except Exception:
                     done += 1
                     logger.exception("Run failed: %s", spec)

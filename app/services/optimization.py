@@ -59,7 +59,7 @@ def _archetype_label_sort_key(lab: str) -> tuple[int, int]:
     }[lab]
 
 
-def _collect_nsga2_archetype_pairs(
+def collect_nsga2_archetype_pairs(
     unique: list[Individual],
     *,
     balance_metric: BalanceMetric,
@@ -107,22 +107,22 @@ def _collect_nsga2_archetype_pairs(
     return [(ind, lab) for _, ind, lab in indexed]
 
 
-def run_nsga2_optimization(
+def init_nsga2_population(
     insumos: list[InsumoData],
     veiculos: list[VeiculoData],
     origin: Tuple[float, float] = ORIGIN,
     config: NSGA2Config | None = None,
-) -> list[SolucaoResult]:
+) -> tuple[list[Individual], DistanceMatrix]:
     """
-    Run a single joint NSGA-II optimization across all vehicles.
+    Build and evaluate the NSGA-II initial population.
 
-    Returns at most three NSGA-II archetypes on the deduplicated Pareto front (rank 0).
+    Returns the population and its distance matrix so callers can advance generations externally.
     """
     if config is None:
         config = NSGA2Config()
 
     if not insumos:
-        return []
+        return [], DistanceMatrix([origin], coordinate_type="gps")
 
     veiculo_ids = [v.id for v in veiculos]
     n_vehicles = len(veiculo_ids)
@@ -168,6 +168,67 @@ def run_nsga2_optimization(
     for ind in population:
         evaluate(ind, origin, distance_matrix, veiculos, config)
 
+    return population, distance_matrix
+
+
+def init_tps_population(
+    insumos: list[InsumoData],
+    veiculos: list[VeiculoData],
+    origin: Tuple[float, float] = ORIGIN,
+    config: TPSConfig | None = None,
+) -> tuple[list, DistanceMatrix, FitnessNormalizer, AdaptivePenalty]:
+    """
+    Build the TPS initial population.
+
+    Returns (population, distance_matrix, normalizer, penalty) so callers can advance generations externally.
+    """
+    if config is None:
+        config = TPSConfig()
+
+    if not insumos:
+        return [], DistanceMatrix([origin], coordinate_type="gps"), FitnessNormalizer(), AdaptivePenalty()
+
+    if config.population_size_proportion is not None:
+        # Heuristic: population size proportional to number of stops (+1 for origin)
+        config.population_size = int(len(insumos) + 1) * config.population_size_proportion
+
+    origem_dict = {
+        "id": 0,
+        "latitude": origin[0],
+        "longitude": origin[1],
+        "prioridade": 0,
+        "volume_m3": 0,
+        "peso_gr": 0,
+    }
+    insumos_com_origem = [InsumoData(**origem_dict)] + insumos
+    all_locations = [(d.latitude, d.longitude) for d in insumos_com_origem]
+    distance_matrix = DistanceMatrix(all_locations, coordinate_type="gps")
+
+    population = generate_initial_population_delimiter(insumos, veiculos, distance_matrix, config)
+
+    return population, distance_matrix
+
+
+def run_nsga2_optimization(
+    insumos: list[InsumoData],
+    veiculos: list[VeiculoData],
+    origin: Tuple[float, float] = ORIGIN,
+    config: NSGA2Config | None = None,
+) -> list[SolucaoResult]:
+    """
+    Run a single joint NSGA-II optimization across all vehicles.
+
+    Returns at most three NSGA-II archetypes on the deduplicated Pareto front (rank 0).
+    """
+    if config is None:
+        config = NSGA2Config()
+
+    if not insumos:
+        return []
+
+    veiculo_ids = [v.id for v in veiculos]
+    population, distance_matrix = init_nsga2_population(insumos, veiculos, origin, config)
+
     # --- NSGA-II generations --------------------------------------------------
     for gen in range(config.n_generations):
         population = nsga2_generation(population, origin, distance_matrix, config, gen, veiculos)
@@ -186,7 +247,7 @@ def run_nsga2_optimization(
             seen.add(key)
             unique.append(ind)
 
-    archetype_pairs = _collect_nsga2_archetype_pairs(
+    archetype_pairs = collect_nsga2_archetype_pairs(
         unique, balance_metric=config.balance_metric
     )
     results: list[SolucaoResult] = []
@@ -251,18 +312,9 @@ def run_tps_optimization(
     if not insumos:
         return []
 
-    origem_dict = {
-        'id': 0, 'latitude': origin[0], 'longitude': origin[1],
-        'prioridade': 0, 'volume_m3': 0, 'peso_gr': 0
-    }
-    insumos_com_origem = [InsumoData(**origem_dict)] + insumos
-
-    all_locations = [(d.latitude, d.longitude) for d in insumos_com_origem]
-
-    config.population_size = len(insumos_com_origem) * 3  # Heuristic: population size proportional to number of cities
-    distance_matrix = DistanceMatrix(all_locations, coordinate_type="gps")
-
-    population = generate_initial_population_delimiter(insumos, veiculos, distance_matrix, config)
+    population, distance_matrix = init_tps_population(
+        insumos, veiculos, origin, config
+    )
 
     best_metrics = {}
 

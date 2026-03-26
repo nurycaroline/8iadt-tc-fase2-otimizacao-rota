@@ -15,6 +15,8 @@ class TPSConfig:
 
     # --- Population -----------------------------------------------------------
     population_size: int = 250
+    # Heuristic: population size proportional to number of stops (+1 for origin)
+    population_size_proportion: float | None = 3
     n_generations: int = 1000
     population_strategy: Literal[
         "nearest", "random", "hull", "hybrid"
