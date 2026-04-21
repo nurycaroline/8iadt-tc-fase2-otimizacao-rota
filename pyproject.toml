@@ -10,7 +10,7 @@ requires-python = ">=3.11"
 authors = [{name = "Grupo 9"}]
 
 dependencies = [
-    "python-dotenv==1.0.1",
+    "python-dotenv==1.2.2",
     "fastapi==0.135.1",
     "uvicorn[standard]==0.41.0",
     "sqlalchemy==2.0.48",
